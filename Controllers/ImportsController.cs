@@ -163,6 +163,7 @@ namespace PersonalFinance.Api.Controllers
                 .ToListAsync(ct);
 
             var rows = batch.Rows.OrderBy(row => row.RowNumber).Select(MapRow).ToList();
+            await AnnotatePayrollAsync(userId.Value, batch, rows, ct);
             var reminderIds = rows.Where(row => row.ReminderId.HasValue).Select(row => row.ReminderId!.Value).ToList();
             var reminderNames = await _db.Reminders.AsNoTracking()
                 .Where(reminder => reminder.UserId == userId.Value && reminderIds.Contains(reminder.Id))
@@ -222,6 +223,42 @@ namespace PersonalFinance.Api.Controllers
                     .Select(person => new ImportPersonOptionDto(person.Id, person.Name)).ToListAsync(ct),
                 Analysis = await AnalyzeSafelyAsync(batch, ct)
             });
+        }
+
+        private async Task AnnotatePayrollAsync(
+            Guid userId, ImportBatch batch, IReadOnlyList<ImportRowDto> rows, CancellationToken ct)
+        {
+            var payrollRows = batch.Rows
+                .Where(row => row.Status == ImportRowStatus.Pending && row.PayrollPeriodMonth is not null)
+                .ToList();
+            var points = await PayrollBoundaryService.LoadPointsAsync(_db, userId, ct);
+            points.AddRange(payrollRows.Select(row => new PayrollPoint(
+                row.SettledDate ?? row.ValueDate, row.PayrollPeriodMonth!.Value.Year, row.PayrollPeriodMonth.Value.Month)));
+            var ordered = batch.Rows.OrderBy(row => row.RowNumber).ToList();
+            var fileIsChronological = ordered.Count == 0 || ordered[0].ValueDate <= ordered[^1].ValueDate;
+
+            foreach (var row in rows.Where(row => row.Status == nameof(ImportRowStatus.Pending)))
+            {
+                if (row.PayrollPeriodMonth is { } payrollMonth)
+                {
+                    row.FinancialMonth = $"{payrollMonth.Year:D4}-{payrollMonth.Month:D2}";
+                    continue;
+                }
+
+                var month = PayrollBoundaryService.Resolve(points, row.ValueDate, row.AfterPayrollOnSameDay);
+                row.NeedsPayrollDecision = month.NeedsDecision;
+                if (!month.NeedsDecision)
+                {
+                    row.FinancialMonth = $"{month.Year:D4}-{month.Month:D2}";
+                    continue;
+                }
+
+                var payroll = payrollRows.FirstOrDefault(item => (item.SettledDate ?? item.ValueDate) == row.ValueDate);
+                if (payroll is not null)
+                    row.SuggestedAfterPayroll = fileIsChronological
+                        ? row.RowNumber > payroll.RowNumber
+                        : row.RowNumber < payroll.RowNumber;
+            }
         }
 
         /// <summary>La revisión automática es una ayuda: si falla, la importación sigue funcionando.</summary>
@@ -501,6 +538,69 @@ namespace PersonalFinance.Api.Controllers
             await _db.SaveChangesAsync(ct);
             return NoContent();
         }
+
+        [HttpPut("{batchId:guid}/rows/{rowId:guid}/payroll")]
+        public async Task<IActionResult> SetRowPayroll(
+            Guid batchId, Guid rowId, [FromBody] MarkPayrollDto dto, CancellationToken ct)
+        {
+            var userId = User.GetUserId();
+            if (userId is null) return Unauthorized();
+            var row = await LoadPendingRowAsync(userId.Value, batchId, rowId, ct);
+            if (row is null) return NotFound();
+            if (row.Status != ImportRowStatus.Pending || row.Batch?.Status is ImportBatchStatus.Applied or ImportBatchStatus.Discarded)
+                return Conflict(new { message = "Solo puedes marcar como nómina un movimiento pendiente de importar." });
+            if (row.Amount <= 0m || row.Allocations.Count > 0)
+                return BadRequest(new { message = "La nómina debe ser un cobro sin dividir." });
+            if (!PayrollBoundaryService.IsValidPayrollMonth(row.SettledDate ?? row.ValueDate, dto.Year, dto.Month))
+                return BadRequest(new { message = "Una nómina solo puede iniciar el mes en que se cobró o el mes siguiente." });
+
+            var month = new DateOnly(dto.Year, dto.Month, 1);
+            var takenBy = await _db.ImportRows.AsNoTracking()
+                .Where(item => item.BatchId == batchId && item.Id != row.Id &&
+                    item.Status == ImportRowStatus.Pending && item.PayrollPeriodMonth == month)
+                .Select(item => (int?)item.RowNumber)
+                .FirstOrDefaultAsync(ct);
+            if (takenBy is { } takenRow)
+                return Conflict(new { message = $"La fila {takenRow} ya está marcada como nómina de ese mes." });
+
+            row.PayrollPeriodMonth = month;
+            row.AfterPayrollOnSameDay = null;
+            await _db.SaveChangesAsync(ct);
+            return NoContent();
+        }
+
+        [HttpDelete("{batchId:guid}/rows/{rowId:guid}/payroll")]
+        public async Task<IActionResult> ClearRowPayroll(Guid batchId, Guid rowId, CancellationToken ct)
+        {
+            var userId = User.GetUserId();
+            if (userId is null) return Unauthorized();
+            var row = await LoadPendingRowAsync(userId.Value, batchId, rowId, ct);
+            if (row is null) return NotFound();
+            if (row.Status != ImportRowStatus.Pending || row.Batch?.Status is ImportBatchStatus.Applied or ImportBatchStatus.Discarded)
+                return Conflict(new { message = "El movimiento ya se ha aplicado; quita la marca desde el mes." });
+            row.PayrollPeriodMonth = null;
+            await _db.SaveChangesAsync(ct);
+            return NoContent();
+        }
+
+        [HttpPut("{batchId:guid}/rows/{rowId:guid}/payroll-order")]
+        public async Task<IActionResult> SetRowPayrollOrder(
+            Guid batchId, Guid rowId, [FromBody] SetPayrollOrderDto dto, CancellationToken ct)
+        {
+            var userId = User.GetUserId();
+            if (userId is null) return Unauthorized();
+            var row = await LoadPendingRowAsync(userId.Value, batchId, rowId, ct);
+            if (row is null) return NotFound();
+            if (row.Status != ImportRowStatus.Pending || row.Batch?.Status is ImportBatchStatus.Applied or ImportBatchStatus.Discarded)
+                return Conflict(new { message = "Solo puedes cambiar el orden de un movimiento pendiente de importar." });
+            row.AfterPayrollOnSameDay = dto.After;
+            await _db.SaveChangesAsync(ct);
+            return NoContent();
+        }
+
+        private Task<ImportRow?> LoadPendingRowAsync(Guid userId, Guid batchId, Guid rowId, CancellationToken ct) =>
+            _db.ImportRows.Include(item => item.Batch).Include(item => item.Allocations)
+                .FirstOrDefaultAsync(item => item.Id == rowId && item.BatchId == batchId && item.UserId == userId, ct);
 
         [HttpPut("{batchId:guid}/rows/{rowId:guid}/split")]
         public async Task<ActionResult<ImportRowDto>> SplitRow(
@@ -1638,6 +1738,7 @@ namespace PersonalFinance.Api.Controllers
                 applied = result.Applied,
                 matchedForecasts = result.MatchedForecasts,
                 settlementPayments = result.SettlementPayments,
+                payrollBoundaryIds = result.PayrollBoundaryIds ?? Array.Empty<Guid>(),
                 batchId = result.BatchId
             });
         }
@@ -2120,6 +2221,8 @@ namespace PersonalFinance.Api.Controllers
             SettlementId = row.SettlementId,
             PasanacoParticipantId = row.PasanacoParticipantId,
             PasanacoQuotaMonth = row.PasanacoQuotaMonth,
+            PayrollPeriodMonth = row.PayrollPeriodMonth,
+            AfterPayrollOnSameDay = row.AfterPayrollOnSameDay,
             PlannedAllocations = row.PlannedAllocations
                 .Select(link => new ImportPlannedAllocationDto
                 {

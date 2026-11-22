@@ -54,6 +54,15 @@ namespace PersonalFinance.Api.Features.Ledger.Dtos
         /// <summary>Month of that quota (first day).</summary>
         public DateOnly? PasanacoQuotaMonth { get; set; }
         public string? PasanacoQuotaLabel { get; set; }
+        /// <summary>Financial month (first day) this row opens as payroll; null if it is not a payroll.</summary>
+        public DateOnly? PayrollPeriodMonth { get; set; }
+        /// <summary>Whether the row happened after the payroll of the same day; null when not decided.</summary>
+        public bool? AfterPayrollOnSameDay { get; set; }
+        public bool NeedsPayrollDecision { get; set; }
+        /// <summary>Order suggested from the position of the row in the file; only a hint.</summary>
+        public bool? SuggestedAfterPayroll { get; set; }
+        /// <summary>Financial month ("yyyy-MM") the row will belong to.</summary>
+        public string? FinancialMonth { get; set; }
     }
 
     public sealed class SetImportRowPasanacoQuotaDto

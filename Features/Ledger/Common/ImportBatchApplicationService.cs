@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Data;
 using Microsoft.EntityFrameworkCore;
+using PersonalFinance.Api.Common.Exceptions;
 using PersonalFinance.Api.Common.Interfaces;
 using PersonalFinance.Api.Data;
 using PersonalFinance.Api.Features.Settlements;
@@ -20,7 +21,8 @@ namespace PersonalFinance.Api.Features.Ledger.Common
         bool Conflict = false,
         bool NotFound = false,
         int MatchedForecasts = 0,
-        int SettlementPayments = 0);
+        int SettlementPayments = 0,
+        IReadOnlyList<Guid>? PayrollBoundaryIds = null);
 
     public interface IImportBatchApplicationService
     {
@@ -66,11 +68,14 @@ namespace PersonalFinance.Api.Features.Ledger.Common
 
         private readonly AppDbContext _db;
         private readonly PeriodProvisioner _periods;
+        private readonly PayrollBoundaryService _payroll;
 
-        public ImportBatchApplicationService(AppDbContext db, PeriodProvisioner periods)
+        public ImportBatchApplicationService(
+            AppDbContext db, PeriodProvisioner periods, PayrollBoundaryService? payroll = null)
         {
             _db = db;
             _periods = periods;
+            _payroll = payroll ?? new PayrollBoundaryService(db, new PersonalFinance.Api.Common.Services.SystemClock(), periods);
         }
 
         public async Task<ImportApplicationResult> ApplyAsync(
@@ -262,11 +267,58 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 return new(false, 0, batchId,
                     "Un pago no cubre todos los cuidados de Zeus vinculados a su previsión. Revisa sus precios o importa el movimiento por separado y vincúlalo desde «Zeus».",
                     Conflict: true);
+            var monthByRow = new Dictionary<Guid, FinancialMonth>();
+            var bookableRows = batch.Rows
+                .Where(row => row.Status == ImportRowStatus.Pending && !existingFingerprints.Contains(row.Fingerprint))
+                .ToList();
+            var payrollRows = bookableRows.Where(row => row.PayrollPeriodMonth is not null).ToList();
+            foreach (var row in payrollRows)
+            {
+                var payrollMonth = row.PayrollPeriodMonth!.Value;
+                var payrollConceptId = row.ConfirmedConceptId ?? row.SuggestedConceptId;
+                if (row.Amount <= 0m || row.Allocations.Count > 0 || !EntersAsPaid(row) ||
+                    ImportObligationLinks.HasLink(row) || row.PasanacoParticipantId is not null ||
+                    deductedRowIds.Contains(row.Id) || payrollConceptId is null ||
+                    !concepts.TryGetValue(payrollConceptId.Value, out var payrollConcept) ||
+                    payrollConcept.Kind == ConceptKind.Transfer)
+                    return new(false, 0, batchId,
+                        $"La fila {row.RowNumber} está marcada como nómina: debe ser un cobro completado, con un concepto de ingreso y sin dividir ni vincular.",
+                        Conflict: true);
+                if (!PayrollBoundaryService.IsValidPayrollMonth(SettledOn(row), payrollMonth.Year, payrollMonth.Month))
+                    return new(false, 0, batchId,
+                        $"La nómina de la fila {row.RowNumber} solo puede iniciar el mes en que se cobró o el siguiente.",
+                        Conflict: true);
+                if (matchByRowId.TryGetValue(row.Id, out var payrollMatch) &&
+                    (payrollMatch.DueDate.Year != payrollMonth.Year || payrollMatch.DueDate.Month != payrollMonth.Month))
+                    return new(false, 0, batchId,
+                        $"La fila {row.RowNumber} está marcada como nómina de {payrollMonth.Month:D2}/{payrollMonth.Year}, pero coincide con una previsión de {payrollMatch.DueDate.Month:D2}/{payrollMatch.DueDate.Year}. Revisa la marca.",
+                        Conflict: true);
+            }
+            if (payrollRows.GroupBy(row => row.PayrollPeriodMonth).Any(group => group.Count() > 1))
+                return new(false, 0, batchId, "Hay más de una fila marcada como nómina del mismo mes.", Conflict: true);
+
+            var payrollPoints = await _payroll.LoadPointsAsync(userId, ct);
+            payrollPoints.AddRange(payrollRows.Select(row =>
+                new PayrollPoint(SettledOn(row), row.PayrollPeriodMonth!.Value.Year, row.PayrollPeriodMonth.Value.Month)));
+            foreach (var row in bookableRows)
+            {
+                monthByRow[row.Id] = row.PayrollPeriodMonth is { } payrollMonth
+                    ? new FinancialMonth(payrollMonth.Year, payrollMonth.Month, false)
+                    : PayrollBoundaryService.Resolve(payrollPoints, row.ValueDate, row.AfterPayrollOnSameDay);
+                if (monthByRow[row.Id].NeedsDecision && !matchByRowId.ContainsKey(row.Id) && WillBook(row))
+                    return new(false, 0, batchId, SameDayQuestion(row), Conflict: true);
+            }
+            bool WillBook(ImportRow row) =>
+                row.Allocations.Count > 0 ||
+                (row.ConfirmedConceptId ?? row.SuggestedConceptId ?? FallbackConcept(row)) is Guid id && concepts.ContainsKey(id);
+            (int Year, int Month) MonthOf(ImportRow row) => (monthByRow[row.Id].Year, monthByRow[row.Id].Month);
+            DateOnly DueFor(ImportRow row) => PayrollBoundaryService.DueDateIn(row.ValueDate, monthByRow[row.Id].Year, monthByRow[row.Id].Month);
+
             var periods = new Dictionary<(int Year, int Month), MonthlyPeriod>();
             foreach (var month in batch.Rows
                          .Where(row => row.Status == ImportRowStatus.Pending)
                          .Where(row => !existingFingerprints.Contains(row.Fingerprint) && !matchByRowId.ContainsKey(row.Id))
-                         .Select(row => (row.ValueDate.Year, row.ValueDate.Month))
+                         .Select(MonthOf)
                          .Concat(plannedMatches.Select(match => (match.DueDate.Year, match.DueDate.Month)))
                          .Distinct())
             {
@@ -325,7 +377,9 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 }
 
                 matchByRowId.Remove(match.Row.Id);
-                var rowMonth = (match.Row.ValueDate.Year, match.Row.ValueDate.Month);
+                if (monthByRow[match.Row.Id].NeedsDecision)
+                    return new(false, 0, batchId, SameDayQuestion(match.Row), Conflict: true);
+                var rowMonth = MonthOf(match.Row);
                 if (periods.ContainsKey(rowMonth)) continue;
 
                 var rowPeriod = await _periods.GetOrOpenAsync(userId, rowMonth.Year, rowMonth.Month, ct);
@@ -398,7 +452,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                             Conflict: true);
                     }
 
-                    var period = periods[(row.ValueDate.Year, row.ValueDate.Month)];
+                    var period = periods[MonthOf(row)];
                     var direction = row.Amount > 0m ? EntryDirection.In : EntryDirection.Out;
                     var firstEntry = true;
                     foreach (var allocation in row.Allocations.OrderBy(item => item.SortOrder))
@@ -412,7 +466,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                             Direction = direction,
                             IsTransfer = concepts[allocation.ConceptId].Kind == ConceptKind.Transfer,
                             Status = isPaid ? EntryStatus.Paid : row.ClassifiedStatus,
-                            DueDate = row.ValueDate,
+                            DueDate = DueFor(row),
                             ValueDate = isPaid ? SettledOn(row) : null,
                             ForecastAmount = allocation.Amount,
                             ActualAmount = isPaid ? allocation.Amount : null,
@@ -474,7 +528,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                                 AccountId = accountId,
                                 Direction = EntryDirection.Out,
                                 Status = isPaid ? EntryStatus.Paid : row.ClassifiedStatus,
-                                DueDate = row.ValueDate,
+                                DueDate = DueFor(row),
                                 ValueDate = isPaid ? SettledOn(row) : null,
                                 ForecastAmount = row.Fee,
                                 ActualAmount = isPaid ? row.Fee : null,
@@ -550,7 +604,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 }
                 else
                 {
-                    var period = periods[(row.ValueDate.Year, row.ValueDate.Month)];
+                    var period = periods[MonthOf(row)];
                     var importedEntry = new LedgerEntry
                     {
                         UserId = userId,
@@ -560,7 +614,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                         Direction = row.Amount >= 0 ? EntryDirection.In : EntryDirection.Out,
                         IsTransfer = concept.Kind == ConceptKind.Transfer,
                         Status = isPaid ? EntryStatus.Paid : row.ClassifiedStatus,
-                        DueDate = row.ValueDate,
+                        DueDate = DueFor(row),
                         ValueDate = isPaid ? SettledOn(row) : null,
                         ForecastAmount = amount,
                         ActualAmount = isPaid ? amount : null,
@@ -607,7 +661,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                                 Direction = EntryDirection.Out,
                                 IsTransfer = false,
                                 Status = isPaid ? EntryStatus.Paid : row.ClassifiedStatus,
-                                DueDate = row.ValueDate,
+                                DueDate = DueFor(row),
                                 ValueDate = isPaid ? SettledOn(row) : null,
                                 ForecastAmount = row.Fee,
                                 ActualAmount = isPaid ? row.Fee : null,
@@ -666,6 +720,22 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             settlementPayments += await SettlementPaymentLinker.LinkAsync(
                 _db, userId, settlementCandidates, DateTime.UtcNow, ct);
 
+            var payrollBoundaryIds = new List<Guid>();
+            foreach (var row in payrollRows.Where(row => row.Status == ImportRowStatus.Accepted && row.LedgerEntryId is not null))
+            {
+                var payrollEntry = _db.LedgerEntries.Local.First(entry => entry.Id == row.LedgerEntryId);
+                var payrollPeriod = periods.Values.FirstOrDefault(period => period.Id == payrollEntry.PeriodId)
+                    ?? await _db.MonthlyPeriods.FirstAsync(period => period.Id == payrollEntry.PeriodId, ct);
+                try
+                {
+                    payrollBoundaryIds.Add((await _payroll.AddAsync(userId, payrollEntry, payrollPeriod, ct)).Id);
+                }
+                catch (BusinessRuleException ex)
+                {
+                    return new(false, 0, batchId, $"Fila {row.RowNumber}: {ex.Message}", Conflict: true);
+                }
+            }
+
             batch.AcceptedRows = batch.Rows.Count(row => row.Status == ImportRowStatus.Accepted);
             batch.DuplicateRows = batch.Rows.Count(row => row.Status == ImportRowStatus.Duplicate);
             batch.Status = ImportBatchStatus.Applied;
@@ -677,8 +747,12 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 applied,
                 batch.Id,
                 MatchedForecasts: matchedForecasts,
-                SettlementPayments: settlementPayments);
+                SettlementPayments: settlementPayments,
+                PayrollBoundaryIds: payrollBoundaryIds);
         }
+
+        private static string SameDayQuestion(ImportRow row) =>
+            $"La fila {row.RowNumber} es del mismo día que una nómina. Indica si fue antes o después de cobrarla.";
 
         public async Task<IReadOnlyList<ImportForecastPreview>> PreviewForecastMatchesAsync(
             Guid userId, ImportBatch batch, CancellationToken ct)

@@ -31,14 +31,30 @@ namespace PersonalFinance.Api.Features.Ledger.Commands.CreateLedgerEntry
             var concept = await LedgerGuards.EnsureConceptBelongsToUserAsync(_db, request.UserId, dto.ConceptId, ct);
             await LedgerGuards.EnsureAccountBelongsToUserAsync(_db, request.UserId, dto.AccountId, ct);
 
+            var confirmed = dto.ActualAmount.HasValue;
+            var dueDate = dto.DueDate;
+            var (periodYear, periodMonth) = (dto.DueDate.Year, dto.DueDate.Month);
+            if (confirmed)
+            {
+                var valueDate = dto.ValueDate ?? dto.DueDate;
+                var points = await PayrollBoundaryService.LoadPointsAsync(_db, request.UserId, ct);
+                var financial = PayrollBoundaryService.Resolve(points, valueDate, dto.AfterPayrollOnSameDay);
+                if (financial.NeedsDecision)
+                    throw new BusinessRuleException(
+                        $"Este movimiento es del mismo día que la nómina de {financial.Month:D2}/{financial.Year}. Indica si fue antes o después de cobrarla.");
+                if (points.Any(point => point.ReceivedOn <= valueDate))
+                {
+                    (periodYear, periodMonth) = (financial.Year, financial.Month);
+                    dueDate = PayrollBoundaryService.DueDateIn(dto.DueDate, periodYear, periodMonth);
+                }
+            }
+
             var period = await _provisioner.GetOrOpenAsync(
-                request.UserId, dto.DueDate.Year, dto.DueDate.Month, ct);
+                request.UserId, periodYear, periodMonth, ct);
 
             if (period.Status == PeriodStatus.Closed)
                 throw new BusinessRuleException(
                     $"El periodo {period.Year}-{period.Month:D2} está cerrado. Reábrelo para añadir asientos.");
-
-            var confirmed = dto.ActualAmount.HasValue;
 
             var entry = new LedgerEntry
             {
@@ -48,7 +64,7 @@ namespace PersonalFinance.Api.Features.Ledger.Commands.CreateLedgerEntry
                 AccountId = dto.AccountId,
                 Direction = dto.Direction,
                 IsTransfer = concept.Kind == ConceptKind.Transfer,
-                DueDate = dto.DueDate,
+                DueDate = dueDate,
                 ForecastAmount = dto.ForecastAmount,
                 ActualAmount = dto.ActualAmount,
                 ValueDate = confirmed ? dto.ValueDate ?? dto.DueDate : dto.ValueDate,

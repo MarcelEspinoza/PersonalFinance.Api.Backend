@@ -31,6 +31,11 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 throw new BusinessRuleException(
                     $"El periodo {entry.Period.Year}-{entry.Period.Month:D2} está cerrado. Reábrelo para modificarlo.");
 
+            if (await db.PayrollBoundaries.AnyAsync(boundary =>
+                boundary.UserId == userId && boundary.PayrollEntryId == entryId, ct))
+                throw new BusinessRuleException(
+                    "Este ingreso es la nómina que inicia un mes financiero. Quita primero la marca de nómina para modificarlo.");
+
             if (await db.ZeusHourPasses.AnyAsync(pass =>
                 pass.UserId == userId && pass.LedgerEntryId == entryId, ct))
                 throw new BusinessRuleException(

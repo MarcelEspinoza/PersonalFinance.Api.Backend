@@ -47,6 +47,10 @@ When payroll is identified after expenses from the new financial month were alre
 
 Calendar periods remain the fallback for records with no confirmed boundary. Reopening or correcting payroll must not silently invalidate assigned expenses or recalculate closed balances; detect conflicts and request an explicit resolution.
 
+### Store the financial month without losing the real date
+
+An entry assigned to a financial month receives that month's `PeriodId` and a `DueDate` clamped inside that month, while `ValueDate` keeps the real bank date. Monthly summaries group by `PeriodId`, budget and forecast calculators read `DueDate`, and the month-start balance adjustment keeps account balances consistent, so no calculator needs a separate code path. A confirmed payroll entry cannot be edited, unconfirmed or deleted while it defines a boundary; the mark must be removed first.
+
 ## Risks / Trade-offs
 
 - Incorrect payroll recognition or an extra payment could move an entire budget: require explicit identification and confirmation.

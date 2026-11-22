@@ -25,6 +25,9 @@ namespace PersonalFinance.Api.Features.Ledger.Dtos
 
         public DateOnly? ValueDate { get; set; }
 
+        /// <summary>Para un cobro o pago del mismo día que una nómina: si fue después de cobrarla.</summary>
+        public bool? AfterPayrollOnSameDay { get; set; }
+
         [MaxLength(300)]
         public string? Description { get; set; }
 
