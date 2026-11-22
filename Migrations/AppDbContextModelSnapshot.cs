@@ -1751,6 +1751,9 @@ namespace PersonalFinance.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("char(36)");
 
+                    b.Property<bool?>("AfterPayrollOnSameDay")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(18,2)");
 
@@ -1787,6 +1790,9 @@ namespace PersonalFinance.Api.Migrations
                         .HasColumnType("varchar(64)");
 
                     b.Property<DateOnly?>("PasanacoQuotaMonth")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("PayrollPeriodMonth")
                         .HasColumnType("date");
 
                     b.Property<Guid?>("PlannedEntryId")
@@ -2095,6 +2101,41 @@ namespace PersonalFinance.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("MonthlyPeriods", (string)null);
+                });
+
+            modelBuilder.Entity("PersonalFinance.Domain.Ledger.Entities.PayrollBoundary", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("PayrollEntryId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("PeriodId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateOnly>("ReceivedOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PayrollEntryId")
+                        .IsUnique();
+
+                    b.HasIndex("PeriodId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "ReceivedOn")
+                        .IsUnique();
+
+                    b.ToTable("PayrollBoundaries", (string)null);
                 });
 
             modelBuilder.Entity("PersonalFinance.Domain.Ledger.Entities.PersonalLoan", b =>
@@ -2784,6 +2825,25 @@ namespace PersonalFinance.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Concept");
+                });
+
+            modelBuilder.Entity("PersonalFinance.Domain.Ledger.Entities.PayrollBoundary", b =>
+                {
+                    b.HasOne("PersonalFinance.Domain.Ledger.Entities.LedgerEntry", "PayrollEntry")
+                        .WithMany()
+                        .HasForeignKey("PayrollEntryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PersonalFinance.Domain.Ledger.Entities.MonthlyPeriod", "Period")
+                        .WithMany()
+                        .HasForeignKey("PeriodId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PayrollEntry");
+
+                    b.Navigation("Period");
                 });
 
             modelBuilder.Entity("PersonalFinance.Domain.Ledger.Entities.PersonalLoan", b =>

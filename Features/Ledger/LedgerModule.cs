@@ -17,6 +17,7 @@ namespace PersonalFinance.Api.Features.Ledger
             services.AddSingleton<IClock, SystemClock>();
             services.AddScoped<ILedgerAuditLog, LedgerAuditLog>();
             services.AddScoped<PeriodProvisioner>();
+            services.AddScoped<PayrollBoundaryService>();
             services.AddScoped<MonthlySummaryLoader>();
 
             return services;

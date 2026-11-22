@@ -78,6 +78,8 @@ namespace PersonalFinance.Domain.Ledger.Entities
         public string? PasanacoParticipantId { get; set; }
         /// <summary>First day of the month of the pasanaco quota collected by this row.</summary>
         public DateOnly? PasanacoQuotaMonth { get; set; }
+        public DateOnly? PayrollPeriodMonth { get; set; }
+        public bool? AfterPayrollOnSameDay { get; set; }
         public ICollection<ImportRowAllocation> Allocations { get; set; } = new List<ImportRowAllocation>();
         public ICollection<ImportRowPlannedAllocation> PlannedAllocations { get; set; } = new List<ImportRowPlannedAllocation>();
     }

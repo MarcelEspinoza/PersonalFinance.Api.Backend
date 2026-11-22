@@ -18,6 +18,7 @@ namespace PersonalFinance.Api.Data.Configuration
             ConfigureConcepts(b);
             ConfigurePeriods(b);
             ConfigureLedgerEntries(b);
+            ConfigurePayrollBoundaries(b);
             ConfigureRecurringRules(b);
             ConfigureBudgets(b);
             ConfigureDebts(b);
@@ -90,6 +91,23 @@ namespace PersonalFinance.Api.Data.Configuration
             // Un usuario sólo puede tener un periodo por mes: es la garantía de
             // que no se dupliquen cuadros mensuales por una llamada simultánea.
             e.HasIndex(x => new { x.UserId, x.Year, x.Month }).IsUnique();
+        });
+
+        private static void ConfigurePayrollBoundaries(ModelBuilder b) => b.Entity<PayrollBoundary>(e =>
+        {
+            e.ToTable("PayrollBoundaries");
+            e.HasKey(x => x.Id);
+            e.HasOne(x => x.Period)
+                .WithMany()
+                .HasForeignKey(x => x.PeriodId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.PayrollEntry)
+                .WithMany()
+                .HasForeignKey(x => x.PayrollEntryId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.PeriodId).IsUnique();
+            e.HasIndex(x => x.PayrollEntryId).IsUnique();
+            e.HasIndex(x => new { x.UserId, x.ReceivedOn }).IsUnique();
         });
 
         private static void ConfigureLedgerEntries(ModelBuilder b) => b.Entity<LedgerEntry>(e =>

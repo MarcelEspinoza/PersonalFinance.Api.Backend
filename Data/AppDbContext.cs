@@ -42,6 +42,7 @@ namespace PersonalFinance.Api.Data
         public DbSet<ConceptGroup> ConceptGroups => Set<ConceptGroup>();
         public DbSet<Concept> Concepts => Set<Concept>();
         public DbSet<MonthlyPeriod> MonthlyPeriods => Set<MonthlyPeriod>();
+        public DbSet<PayrollBoundary> PayrollBoundaries => Set<PayrollBoundary>();
         public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
         public DbSet<RecurringRule> RecurringRules => Set<RecurringRule>();
         public DbSet<MonthlyBudget> MonthlyBudgets => Set<MonthlyBudget>();

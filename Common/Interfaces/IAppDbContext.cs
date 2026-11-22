@@ -16,6 +16,7 @@ namespace PersonalFinance.Api.Common.Interfaces
         DbSet<ConceptGroup> ConceptGroups { get; }
         DbSet<Concept> Concepts { get; }
         DbSet<MonthlyPeriod> MonthlyPeriods { get; }
+        DbSet<PayrollBoundary> PayrollBoundaries { get; }
         DbSet<LedgerEntry> LedgerEntries { get; }
         DbSet<RecurringRule> RecurringRules { get; }
         DbSet<MonthlyBudget> MonthlyBudgets { get; }
