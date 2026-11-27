@@ -638,12 +638,16 @@ namespace PersonalFinance.Api.Controllers
                 return BadRequest("La suma de las partes debe coincidir exactamente con el importe del movimiento.");
 
             var conceptIds = dto.Allocations.Select(item => item.ConceptId).ToHashSet();
-            var expectedKind = row.Amount > 0m ? ConceptKind.Income : ConceptKind.Expense;
             var concepts = await _db.Concepts
                 .Where(item => item.UserId == userId.Value && item.IsActive && conceptIds.Contains(item.Id))
                 .ToListAsync(ct);
-            if (concepts.Count != conceptIds.Count || concepts.Any(item => item.Kind != expectedKind))
-                return BadRequest("Cada parte debe usar un concepto activo del mismo tipo que el movimiento.");
+            var ownAccountConceptIds = await _db.Accounts
+                .Where(account => account.UserId == userId.Value && account.IsActive && account.TransferConceptId != null)
+                .Select(account => account.TransferConceptId!.Value)
+                .ToListAsync(ct);
+            if (concepts.Count != conceptIds.Count ||
+                concepts.Any(item => !ImportSplitLinks.IsAllowedPartConcept(item, row.Amount, ownAccountConceptIds)))
+                return BadRequest("Cada parte debe usar un concepto activo del mismo tipo que el movimiento o un traspaso como «Dinero de paso».");
 
             var parts = dto.Allocations.Select((allocation, index) => new ImportRowAllocation
             {

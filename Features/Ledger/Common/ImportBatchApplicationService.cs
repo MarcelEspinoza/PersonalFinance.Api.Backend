@@ -441,8 +441,9 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                             decimal.Round(allocation.Amount, 2) != allocation.Amount ||
                             !concepts.TryGetValue(allocation.ConceptId, out var allocationConcept) ||
                             !allocationConcept.IsActive ||
-                            allocationConcept.Kind != (allocation.CounterpartyId.HasValue
-                                ? ConceptKind.Transfer : row.Amount > 0m ? ConceptKind.Income : ConceptKind.Expense)))
+                            (allocation.CounterpartyId.HasValue
+                                ? allocationConcept.Kind != ConceptKind.Transfer
+                                : !ImportSplitLinks.IsAllowedPartConcept(allocationConcept, row.Amount, mirrorAccountByConcept.Keys))))
                     {
                         return new(
                             false,
