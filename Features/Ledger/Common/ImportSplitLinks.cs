@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PersonalFinance.Api.Common.Interfaces;
+using PersonalFinance.Api.Features.Settlements;
 using PersonalFinance.Domain.Ledger.Entities;
 using PersonalFinance.Domain.Ledger.Enums;
 
@@ -11,6 +12,17 @@ namespace PersonalFinance.Api.Features.Ledger.Common
     {
         public static IEnumerable<ImportSplitLink> Project(IEnumerable<ImportRow> rows) =>
             rows.SelectMany(row => Project(row, row.Allocations));
+
+        /// <summary>
+        /// A split part uses an active concept of the row's kind, or a plain transfer such as money passing
+        /// through. Own-account transfers and shared-expense advances keep their dedicated flows.
+        /// </summary>
+        public static bool IsAllowedPartConcept(Concept concept, decimal rowAmount, ICollection<Guid> ownAccountConceptIds) =>
+            concept.IsActive &&
+            (concept.Kind == (rowAmount > 0m ? ConceptKind.Income : ConceptKind.Expense) ||
+             (concept.Kind == ConceptKind.Transfer &&
+              concept.Name != SharedExpenseImport.ConceptName &&
+              !ownAccountConceptIds.Contains(concept.Id)));
 
         /// <summary>A payment spread over planned entries whose remainder someone has to give back.</summary>
         public static bool HasPlannedRefund(ImportRow row) =>
