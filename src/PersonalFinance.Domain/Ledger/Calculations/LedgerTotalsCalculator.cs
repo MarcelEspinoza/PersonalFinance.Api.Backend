@@ -13,10 +13,16 @@ namespace PersonalFinance.Domain.Ledger.Calculations
         decimal PendingIncome,
         decimal PendingExpense,
         decimal TransferForecast,
-        decimal TransferActual)
+        decimal TransferActual,
+        decimal IncomeExpected,
+        decimal ExpenseExpected,
+        decimal TransferExpected)
     {
-        /// <summary>Arrastre + previsto: a dónde llega el mes si todo sale según el plan.</summary>
-        public decimal ProjectedBalance => CarryOver + IncomeForecast - ExpenseForecast + TransferForecast;
+        /// <summary>
+        /// Arrastre + lo esperado: a dónde llega el mes si lo pendiente sale según el plan.
+        /// Lo ya pagado cuenta por su importe real, no por lo que se previó.
+        /// </summary>
+        public decimal ProjectedBalance => CarryOver + IncomeExpected - ExpenseExpected + TransferExpected;
 
         /// <summary>Arrastre + real: el dinero que hay de verdad a día de hoy.</summary>
         public decimal ActualBalance => CarryOver + IncomeActual - ExpenseActual + TransferActual;
@@ -55,8 +61,14 @@ namespace PersonalFinance.Domain.Ledger.Calculations
                 PendingIncome: incoming.Where(e => e.Status != EntryStatus.Paid).Sum(e => e.CashForecastAmount),
                 PendingExpense: outgoing.Where(e => e.Status != EntryStatus.Paid).Sum(e => e.CashForecastAmount),
                 TransferForecast: transfers.Sum(e => Signed(e.Direction, e.CashForecastAmount)),
-                TransferActual: transfers.Sum(e => Signed(e.Direction, e.ActualAmount ?? 0m)));
+                TransferActual: transfers.Sum(e => Signed(e.Direction, e.ActualAmount ?? 0m)),
+                IncomeExpected: incoming.Sum(Expected),
+                ExpenseExpected: outgoing.Sum(Expected),
+                TransferExpected: transfers.Sum(e => Signed(e.Direction, Expected(e))));
         }
+
+        private static decimal Expected(LedgerEntry entry) =>
+            entry.Status == EntryStatus.Paid ? entry.ActualAmount ?? 0m : entry.CashForecastAmount;
 
         /// <summary>
         /// Saldo con el que se cierra el mes. Sólo cuentan los importes reales:
