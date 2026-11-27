@@ -80,6 +80,11 @@ namespace PersonalFinance.Domain.Ledger.Entities
         public DateOnly? PasanacoQuotaMonth { get; set; }
         public DateOnly? PayrollPeriodMonth { get; set; }
         public bool? AfterPayrollOnSameDay { get; set; }
+        /// <summary>
+        /// The user answered that this payroll-concept income does not open a month
+        /// (for example, an extra payment that belongs to the month it is received in).
+        /// </summary>
+        public bool PayrollDeclined { get; set; }
         public ICollection<ImportRowAllocation> Allocations { get; set; } = new List<ImportRowAllocation>();
         public ICollection<ImportRowPlannedAllocation> PlannedAllocations { get; set; } = new List<ImportRowPlannedAllocation>();
     }

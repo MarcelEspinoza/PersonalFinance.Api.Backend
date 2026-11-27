@@ -1792,6 +1792,9 @@ namespace PersonalFinance.Api.Migrations
                     b.Property<DateOnly?>("PasanacoQuotaMonth")
                         .HasColumnType("date");
 
+                    b.Property<bool>("PayrollDeclined")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<DateOnly?>("PayrollPeriodMonth")
                         .HasColumnType("date");
 

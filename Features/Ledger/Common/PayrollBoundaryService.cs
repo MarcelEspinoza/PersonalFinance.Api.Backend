@@ -74,6 +74,26 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 : new(selected.Year, selected.Month, false);
         }
 
+        public const string PayrollConceptName = "Nómina";
+
+        public static bool IsPayrollConcept(Concept concept) =>
+            concept.Kind == ConceptKind.Income &&
+            string.Equals(concept.Name, PayrollConceptName, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// A pending payroll-concept income must be answered before applying: it opens
+        /// a month (this one or the next) or it is an extra payment that opens none.
+        /// </summary>
+        public static bool NeedsPayrollAnswer(ImportRow row, IReadOnlyDictionary<Guid, Concept> concepts) =>
+            row.Status == ImportRowStatus.Pending &&
+            row.Amount > 0m &&
+            row.Allocations.Count == 0 &&
+            row.PayrollPeriodMonth is null &&
+            !row.PayrollDeclined &&
+            (row.ConfirmedConceptId ?? row.SuggestedConceptId) is Guid conceptId &&
+            concepts.TryGetValue(conceptId, out var concept) &&
+            IsPayrollConcept(concept);
+
         public static DateOnly DueDateIn(DateOnly date, int year, int month)
         {
             var first = new DateOnly(year, month, 1);

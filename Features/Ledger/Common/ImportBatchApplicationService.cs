@@ -294,6 +294,10 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                         $"La fila {row.RowNumber} está marcada como nómina de {payrollMonth.Month:D2}/{payrollMonth.Year}, pero coincide con una previsión de {payrollMatch.DueDate.Month:D2}/{payrollMatch.DueDate.Year}. Revisa la marca.",
                         Conflict: true);
             }
+            if (bookableRows.FirstOrDefault(row => PayrollBoundaryService.NeedsPayrollAnswer(row, concepts)) is { } unanswered)
+                return new(false, 0, batchId,
+                    $"La fila {unanswered.RowNumber} es una nómina: indica qué mes abre o si es una paga extra antes de aplicar el lote.",
+                    Conflict: true);
             if (payrollRows.GroupBy(row => row.PayrollPeriodMonth).Any(group => group.Count() > 1))
                 return new(false, 0, batchId, "Hay más de una fila marcada como nómina del mismo mes.", Conflict: true);
 

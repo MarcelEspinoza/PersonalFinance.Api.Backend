@@ -564,6 +564,7 @@ namespace PersonalFinance.Api.Controllers
                 return Conflict(new { message = $"La fila {takenRow} ya está marcada como nómina de ese mes." });
 
             row.PayrollPeriodMonth = month;
+            row.PayrollDeclined = false;
             row.AfterPayrollOnSameDay = null;
             await _db.SaveChangesAsync(ct);
             return NoContent();
@@ -579,6 +580,7 @@ namespace PersonalFinance.Api.Controllers
             if (row.Status != ImportRowStatus.Pending || row.Batch?.Status is ImportBatchStatus.Applied or ImportBatchStatus.Discarded)
                 return Conflict(new { message = "El movimiento ya se ha aplicado; quita la marca desde el mes." });
             row.PayrollPeriodMonth = null;
+            row.PayrollDeclined = true;
             await _db.SaveChangesAsync(ct);
             return NoContent();
         }
@@ -2227,6 +2229,7 @@ namespace PersonalFinance.Api.Controllers
             PasanacoQuotaMonth = row.PasanacoQuotaMonth,
             PayrollPeriodMonth = row.PayrollPeriodMonth,
             AfterPayrollOnSameDay = row.AfterPayrollOnSameDay,
+            PayrollDeclined = row.PayrollDeclined,
             PlannedAllocations = row.PlannedAllocations
                 .Select(link => new ImportPlannedAllocationDto
                 {

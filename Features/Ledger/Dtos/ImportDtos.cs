@@ -58,6 +58,8 @@ namespace PersonalFinance.Api.Features.Ledger.Dtos
         public DateOnly? PayrollPeriodMonth { get; set; }
         /// <summary>Whether the row happened after the payroll of the same day; null when not decided.</summary>
         public bool? AfterPayrollOnSameDay { get; set; }
+        /// <summary>The user answered that this payroll-concept income does not open a month.</summary>
+        public bool PayrollDeclined { get; set; }
         public bool NeedsPayrollDecision { get; set; }
         /// <summary>Order suggested from the position of the row in the file; only a hint.</summary>
         public bool? SuggestedAfterPayroll { get; set; }
