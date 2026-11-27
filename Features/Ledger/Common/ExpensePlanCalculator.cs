@@ -35,7 +35,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             IReadOnlyCollection<SettlementExpectation>? settlements = null)
         {
             var forecasts = MonthForecastCalculator.Build(new MonthForecastInput(
-                months, today ?? currentMonth, entries, rules, concepts, budgets, reminders, settlements));
+                months, today ?? currentMonth, entries, rules, concepts, budgets, reminders, settlements, closedMonths));
             var allById = concepts
                 .GroupBy(concept => concept.Id)
                 .ToDictionary(group => group.Key, group => group.First());

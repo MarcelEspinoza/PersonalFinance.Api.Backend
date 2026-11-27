@@ -111,6 +111,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
     /// <param name="Rules">Recurring rules; inactive ones are ignored.</param>
     /// <param name="Reminders">Reminders; done ones and those without an amount are ignored.</param>
     /// <param name="Settlements">What open settlements still expect (see <see cref="SettlementForecast"/>).</param>
+    /// <param name="ClosedMonths">First day of each closed month: nothing more is spent there, so no limit is reserved.</param>
     public sealed record MonthForecastInput(
         IReadOnlyList<DateOnly> Months,
         DateOnly Today,
@@ -119,13 +120,15 @@ namespace PersonalFinance.Api.Features.Ledger.Common
         IReadOnlyCollection<Concept> Concepts,
         IReadOnlyCollection<MonthlyBudget> Budgets,
         IReadOnlyCollection<Reminder>? Reminders = null,
-        IReadOnlyCollection<SettlementExpectation>? Settlements = null);
+        IReadOnlyCollection<SettlementExpectation>? Settlements = null,
+        IReadOnlySet<DateOnly>? ClosedMonths = null);
 
     /// <summary>
     /// The single source of truth for "how much comes in and goes out" in a month.
     /// Dashboard boxes, the expense plan, the «Mes» forecast and the AI all use it.
     /// A month is: its entries (not skipped, not transfers) + the recurring rule
     /// payments not written yet + what is left of each variable concept's limit
+    /// (only while the month is open)
     /// + pending reminders with an amount + what open settlements still expect.
     /// A rule payment inside a variable concept counts inside that concept's limit,
     /// never on top of it.
@@ -219,6 +222,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                         RuleId: rule.Id));
                 }
 
+                var monthClosed = input.ClosedMonths?.Contains(monthStart) == true;
                 var reserveDate = monthStart <= input.Today && input.Today <= monthEnd ? input.Today : monthStart;
                 var variables = new List<ForecastVariableLine>();
                 foreach (var concept in variableConcepts)
@@ -238,7 +242,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                             && entry.DueDate >= monthStart && entry.DueDate <= monthEnd)
                         .Sum(entry => entry.SettlementAllocatedAmount);
                     var spent = conceptItems.Where(item => item.IsPaid).Sum(item => item.Amount);
-                    var reserve = Math.Max(0m, (limit ?? 0m) - used);
+                    var reserve = monthClosed ? 0m : Math.Max(0m, (limit ?? 0m) - used);
                     variables.Add(new ForecastVariableLine(
                         concept.Id, concept.Name, direction, limit, isOverride, used, spent, reserve));
 

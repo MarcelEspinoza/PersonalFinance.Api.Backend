@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using PersonalFinance.Api.Common.Interfaces;
 using PersonalFinance.Api.Features.Settlements;
 using PersonalFinance.Api.Models.Entities;
+using PersonalFinance.Domain.Ledger.Enums;
 
 namespace PersonalFinance.Api.Features.Ledger.Common
 {
@@ -44,9 +45,28 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 .ToListAsync(ct);
             var reminders = await LoadRemindersAsync(db, userId, ct);
             var settlements = await SettlementForecast.LoadExpectationsAsync(db, userId, ct);
+            var closedMonths = await LoadClosedMonthsAsync(db, userId, first, last, ct);
 
             return MonthForecastCalculator.Build(
-                new MonthForecastInput(months, today, entries, rules, concepts, budgets, reminders, settlements));
+                new MonthForecastInput(months, today, entries, rules, concepts, budgets, reminders, settlements, closedMonths));
+        }
+
+        /// <summary>First day of each closed month between <paramref name="first"/> and <paramref name="last"/>.</summary>
+        public static async Task<IReadOnlySet<DateOnly>> LoadClosedMonthsAsync(
+            IAppDbContext db, Guid userId, DateOnly first, DateOnly last, CancellationToken ct = default)
+        {
+            var firstKey = first.Year * 12 + first.Month;
+            var lastKey = last.Year * 12 + last.Month;
+            var closed = await db.MonthlyPeriods
+                .AsNoTracking()
+                .Where(period =>
+                    period.UserId == userId &&
+                    period.Status == PeriodStatus.Closed &&
+                    period.Year * 12 + period.Month >= firstKey &&
+                    period.Year * 12 + period.Month <= lastKey)
+                .Select(period => new { period.Year, period.Month })
+                .ToListAsync(ct);
+            return closed.Select(period => new DateOnly(period.Year, period.Month, 1)).ToHashSet();
         }
 
         /// <summary>Pending reminders with an amount: the only ones the forecast counts.</summary>
