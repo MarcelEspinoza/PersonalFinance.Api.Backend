@@ -200,16 +200,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
 
                 await LedgerGuards.LoadEditableEntryAsync(_db, userId, entry.Id, ct);
 
-                var pendingForecast = await _db.LedgerEntries
-                    .Where(item => item.UserId == userId && item.PeriodId == target.Id &&
-                        item.ConceptId == entry.ConceptId && item.Direction == EntryDirection.In &&
-                        (item.Status == EntryStatus.Planned || item.Status == EntryStatus.Pending))
-                    .Select(item => (decimal?)item.ForecastAmount)
-                    .FirstOrDefaultAsync(ct);
-                if (pendingForecast is { } amount)
-                    throw new BusinessRuleException(
-                        $"{month:D2}/{year} ya tiene una previsión pendiente de este ingreso ({amount:N2} €). " +
-                        "Confirma esa previsión con este cobro o descártala primero, para no contar la nómina dos veces.");
+                await CoverRecurringForecastsAsync(userId, entry, target.Id, ct);
 
                 entry.PeriodId = target.Id;
                 entry.Period = target;
@@ -220,6 +211,33 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             var boundary = await AddAsync(userId, entry, target, ct);
             await _db.SaveChangesAsync(ct);
             return Map(boundary);
+        }
+
+        /// <summary>
+        /// The payroll received early replaces the monthly payroll forecast of the month it
+        /// opens, so that forecast is closed as covered. One-off forecasts of the same concept
+        /// (such as an extra payment) are a different income and stay pending.
+        /// </summary>
+        private async Task CoverRecurringForecastsAsync(
+            Guid userId, LedgerEntry payroll, Guid targetPeriodId, CancellationToken ct)
+        {
+            var forecasts = await _db.LedgerEntries
+                .Where(item => item.UserId == userId && item.PeriodId == targetPeriodId &&
+                    item.ConceptId == payroll.ConceptId && item.Direction == EntryDirection.In &&
+                    item.RecurringRuleId != null &&
+                    (item.Status == EntryStatus.Planned || item.Status == EntryStatus.Pending))
+                .ToListAsync(ct);
+            var receivedOn = payroll.ValueDate!.Value.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var forecast in forecasts)
+            {
+                forecast.Status = EntryStatus.Skipped;
+                forecast.ActualAmount = null;
+                forecast.ValueDate = null;
+                forecast.Notes = ImportPlannedLinks.AppendNote(
+                    forecast.Notes,
+                    $"Cubierto por la nómina cobrada el {receivedOn} ({ImportPlannedLinks.Money(payroll.ActualAmount ?? payroll.ForecastAmount)}).");
+                forecast.UpdatedAt = _clock.UtcNow;
+            }
         }
 
         public async Task<IReadOnlyList<PayrollBoundaryDto>> ListAsync(Guid userId, CancellationToken ct) =>
