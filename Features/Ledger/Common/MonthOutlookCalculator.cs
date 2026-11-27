@@ -17,7 +17,8 @@ namespace PersonalFinance.Api.Features.Ledger.Common
         IReadOnlyList<MonthlyBudget> Budgets,
         IReadOnlyDictionary<Guid, decimal> ReconciledBalances,
         IReadOnlyList<PersonalFinance.Api.Models.Entities.Reminder>? Reminders = null,
-        IReadOnlyCollection<PersonalFinance.Api.Features.Settlements.SettlementExpectation>? Settlements = null);
+        IReadOnlyCollection<PersonalFinance.Api.Features.Settlements.SettlementExpectation>? Settlements = null,
+        IReadOnlySet<DateOnly>? ClosedMonths = null);
 
     /// <summary>
     /// Proyecta cada cuenta hasta fin del mes seleccionado a partir de su saldo
@@ -161,7 +162,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 PendingExpense = unassignedMonth.Where(item => item.Direction == EntryDirection.Out).Sum(item => item.Amount)
             };
 
-            if (!isPast)
+            if (!isPast && !IsClosed(input, monthStart))
             {
                 var (expenseReserve, incomeExpected) = VariableRemainders(input, monthStart, monthEnd, pending);
                 outlook.Unassigned.VariableExpenseReserve = includeVariableReserve ? expenseReserve : 0m;
@@ -203,6 +204,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             for (var cursor = start; cursor <= monthEnd; cursor = cursor.AddMonths(1))
             {
                 var monthStart = new DateOnly(cursor.Year, cursor.Month, 1);
+                if (IsClosed(input, monthStart)) continue;
                 var currentMonthEnd = monthStart.AddMonths(1).AddDays(-1);
                 var dueDate = monthStart == calendarStart ? input.Today : monthStart;
 
@@ -371,6 +373,9 @@ namespace PersonalFinance.Api.Features.Ledger.Common
 
             return items.Where(item => item.Amount > 0m).ToList();
         }
+
+        private static bool IsClosed(MonthOutlookInput input, DateOnly monthStart) =>
+            input.ClosedMonths?.Contains(monthStart) == true;
 
         private static (decimal ExpenseReserve, decimal IncomeExpected) VariableRemainders(
             MonthOutlookInput input,

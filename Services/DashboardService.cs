@@ -144,7 +144,7 @@ namespace PersonalFinance.Api.Services
             var settlements = await SettlementForecast.LoadExpectationsAsync(_db, userId, ct);
             var forecastMonths = Enumerable.Range(0, 7).Select(offset => currentMonth.AddMonths(offset)).ToList();
             var closedMonths = await MonthForecastLoader.LoadClosedMonthsAsync(
-                _db, userId, forecastMonths[0], forecastMonths[^1], ct);
+                _db, userId, budgetStartMonth, forecastMonths[^1], ct);
             // Same calculator as «Mes», the expense plan and the AI: one source of truth.
             var forecasts = MonthForecastCalculator.Build(new MonthForecastInput(
                 forecastMonths,
@@ -259,7 +259,8 @@ namespace PersonalFinance.Api.Services
                 monthlyBudgets,
                 reconciledBalances,
                 reminders,
-                settlements);
+                settlements,
+                closedMonths);
             var outlookWithReserve = MonthOutlookCalculator.Build(outlookInput);
             var withoutVariableReserve = MonthOutlookCalculator.Build(
                 outlookInput, includeVariableReserve: false);
