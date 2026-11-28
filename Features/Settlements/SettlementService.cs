@@ -13,6 +13,10 @@ namespace PersonalFinance.Api.Features.Settlements
     {
         Task<IReadOnlyList<SettlementPersonDto>> GetPeopleAsync(Guid userId, CancellationToken ct);
         Task<SettlementPersonDto> SavePersonAsync(Guid userId, Guid? id, SavePersonDto dto, CancellationToken ct);
+        Task<IReadOnlyList<SettlementRecurringLineDto>> GetRecurringLinesAsync(Guid userId, Guid personId, CancellationToken ct);
+        Task<SettlementRecurringLineDto> SaveRecurringLineAsync(
+            Guid userId, Guid personId, Guid? lineId, SaveRecurringLineDto dto, CancellationToken ct);
+        Task DeleteRecurringLineAsync(Guid userId, Guid personId, Guid lineId, CancellationToken ct);
         Task<IReadOnlyList<SettlementSummaryDto>> ListAsync(Guid userId, CancellationToken ct);
         Task<SettlementDetailDto> GetAsync(Guid userId, Guid id, CancellationToken ct);
         Task<IReadOnlyList<SettlementLoanOptionDto>> GetLoanOptionsAsync(Guid userId, CancellationToken ct);
@@ -70,13 +74,18 @@ namespace PersonalFinance.Api.Features.Settlements
                 .Select(g => new { g.Key, Count = g.Count() })
                 .ToListAsync(ct);
 
+            var recurringByPerson = await RecurringLineDtosAsync(userId, people.Select(c => c.Id), ct);
+
             return people
                 .Select(c => new SettlementPersonDto(
                     c.Id,
                     c.Name,
                     c.PhoneNumber,
                     openByPerson.FirstOrDefault(o => o.Key == c.Id)?.Count ?? 0,
-                    c.BankName))
+                    c.BankName,
+                    recurringByPerson.TryGetValue(c.Id, out var recurring)
+                        ? recurring
+                        : Array.Empty<SettlementRecurringLineDto>()))
                 .ToList();
         }
 
@@ -116,7 +125,86 @@ namespace PersonalFinance.Api.Features.Settlements
             person.BankName = CleanBankName(dto.BankName);
             await _db.SaveChangesAsync(ct);
 
-            return new SettlementPersonDto(person.Id, person.Name, person.PhoneNumber, 0, person.BankName);
+            var recurringByPerson = await RecurringLineDtosAsync(userId, new[] { person.Id }, ct);
+            return new SettlementPersonDto(
+                person.Id, person.Name, person.PhoneNumber, 0, person.BankName,
+                recurringByPerson.TryGetValue(person.Id, out var recurring)
+                    ? recurring
+                    : Array.Empty<SettlementRecurringLineDto>());
+        }
+
+        public async Task<IReadOnlyList<SettlementRecurringLineDto>> GetRecurringLinesAsync(
+            Guid userId, Guid personId, CancellationToken ct)
+        {
+            await EnsurePersonAsync(userId, personId, ct);
+            var byPerson = await RecurringLineDtosAsync(userId, new[] { personId }, ct);
+            return byPerson.TryGetValue(personId, out var lines) ? lines : Array.Empty<SettlementRecurringLineDto>();
+        }
+
+        public async Task<SettlementRecurringLineDto> SaveRecurringLineAsync(
+            Guid userId, Guid personId, Guid? lineId, SaveRecurringLineDto dto, CancellationToken ct)
+        {
+            await EnsurePersonAsync(userId, personId, ct);
+
+            var kind = ParseKind(dto.Kind);
+            if (kind is not (SettlementLineKind.Charge or SettlementLineKind.Deduction))
+                throw new BusinessRuleException("Un cargo fijo solo puede sumar o restar.");
+            var amount = Round(Math.Abs(dto.Amount));
+            if (amount <= 0m)
+                throw new BusinessRuleException("El importe tiene que ser mayor que cero.");
+            var description = CleanDescription(dto.Description);
+            if (dto.ConceptId is { } conceptId)
+                await LedgerGuards.EnsureConceptBelongsToUserAsync(_db, userId, conceptId, ct);
+
+            var existing = await _db.CounterpartyRecurringLines
+                .Where(line => line.UserId == userId && line.CounterpartyId == personId)
+                .ToListAsync(ct);
+
+            CounterpartyRecurringLine recurring;
+            if (lineId is { } id)
+            {
+                recurring = existing.FirstOrDefault(line => line.Id == id)
+                    ?? throw new NotFoundException("No encuentro ese cargo fijo.");
+                recurring.UpdatedAt = _clock.UtcNow;
+            }
+            else
+            {
+                recurring = new CounterpartyRecurringLine
+                {
+                    UserId = userId,
+                    CounterpartyId = personId,
+                    SortOrder = existing.Count == 0 ? 0 : existing.Max(line => line.SortOrder) + 1,
+                    CreatedAt = _clock.UtcNow
+                };
+            }
+
+            if (existing.Any(line => line.Id != recurring.Id && line.Kind == kind
+                && SameDescription(line.Description, description)))
+                throw new BusinessRuleException("Esta persona ya tiene un cargo fijo con esa descripción.");
+
+            recurring.Kind = kind;
+            recurring.Description = description;
+            recurring.Amount = amount;
+            recurring.ConceptId = dto.ConceptId;
+            recurring.IsActive = dto.IsActive ?? recurring.IsActive;
+            if (lineId is null)
+                _db.CounterpartyRecurringLines.Add(recurring);
+            await _db.SaveChangesAsync(ct);
+
+            var byPerson = await RecurringLineDtosAsync(userId, new[] { personId }, ct);
+            return byPerson[personId].First(line => line.Id == recurring.Id);
+        }
+
+        public async Task DeleteRecurringLineAsync(Guid userId, Guid personId, Guid lineId, CancellationToken ct)
+        {
+            var recurring = await _db.CounterpartyRecurringLines
+                .FirstOrDefaultAsync(line => line.Id == lineId
+                    && line.UserId == userId
+                    && line.CounterpartyId == personId, ct)
+                ?? throw new NotFoundException("No encuentro ese cargo fijo.");
+
+            _db.CounterpartyRecurringLines.Remove(recurring);
+            await _db.SaveChangesAsync(ct);
         }
 
         public async Task<IReadOnlyList<SettlementSummaryDto>> ListAsync(Guid userId, CancellationToken ct)
@@ -127,6 +215,9 @@ namespace PersonalFinance.Api.Features.Settlements
                 .OrderByDescending(s => s.PeriodEnd)
                 .ThenByDescending(s => s.CreatedAt)
                 .ToListAsync(ct);
+
+            if (await AutoLinkRecurringLinesAsync(userId, settlements, ct))
+                await _db.SaveChangesAsync(ct);
 
             var names = await PersonNamesAsync(userId, ct);
             var loansById = await LoadLinkedLoansAsync(
@@ -149,8 +240,14 @@ namespace PersonalFinance.Api.Features.Settlements
                 .ToList();
         }
 
-        public async Task<SettlementDetailDto> GetAsync(Guid userId, Guid id, CancellationToken ct) =>
-            await ToDetailAsync(userId, await LoadAsync(userId, id, ct), ct);
+        public async Task<SettlementDetailDto> GetAsync(Guid userId, Guid id, CancellationToken ct)
+        {
+            var settlement = await LoadAsync(userId, id, ct);
+            if (await AutoLinkRecurringLinesAsync(userId, new[] { settlement }, ct))
+                await _db.SaveChangesAsync(ct);
+
+            return await ToDetailAsync(userId, settlement, ct);
+        }
 
         public async Task<IReadOnlyList<SettlementLoanOptionDto>> GetLoanOptionsAsync(
             Guid userId, CancellationToken ct)
@@ -198,7 +295,11 @@ namespace PersonalFinance.Api.Features.Settlements
             };
 
             _db.Settlements.Add(settlement);
+            await AddRecurringLinesAsync(userId, settlement, ct);
             await _db.SaveChangesAsync(ct);
+
+            if (await AutoLinkRecurringLinesAsync(userId, new[] { settlement }, ct))
+                await _db.SaveChangesAsync(ct);
 
             return await ToDetailAsync(userId, settlement, ct);
         }
@@ -407,6 +508,7 @@ namespace PersonalFinance.Api.Features.Settlements
                     CreatedAt = _clock.UtcNow
                 };
                 _db.Settlements.Add(settlement);
+                await AddRecurringLinesAsync(userId, settlement, ct);
             }
 
             await AddEntryLineAsync(userId, settlement, dto.LedgerEntryId, dto.Kind, dto.SharePercent, dto.Amount, ct);
@@ -765,6 +867,7 @@ namespace PersonalFinance.Api.Features.Settlements
                     CreatedAt = _clock.UtcNow
                 };
                 _db.Settlements.Add(next);
+                await AddRecurringLinesAsync(userId, next, ct);
             }
             else if (next.Status == SettlementStatus.Closed)
             {
@@ -792,6 +895,163 @@ namespace PersonalFinance.Api.Features.Settlements
 
             return await ToDetailAsync(userId, settlement, ct);
         }
+
+        private async Task AddRecurringLinesAsync(Guid userId, Settlement settlement, CancellationToken ct)
+        {
+            if (settlement.IsExpenseReimbursement) return;
+
+            var recurring = await _db.CounterpartyRecurringLines
+                .AsNoTracking()
+                .Where(line => line.UserId == userId
+                    && line.CounterpartyId == settlement.CounterpartyId
+                    && line.IsActive)
+                .OrderBy(line => line.SortOrder)
+                .ThenBy(line => line.CreatedAt)
+                .ToListAsync(ct);
+
+            foreach (var item in recurring)
+            {
+                if (settlement.Lines.Any(line => line.Kind == item.Kind
+                    && SameDescription(line.Description, item.Description)))
+                    continue;
+
+                var line = new SettlementLine
+                {
+                    SettlementId = settlement.Id,
+                    Kind = item.Kind,
+                    Description = CleanDescription(item.Description),
+                    Amount = item.Amount,
+                    SortOrder = NextSortOrder(settlement, item.Kind),
+                    CreatedAt = _clock.UtcNow
+                };
+                settlement.Lines.Add(line);
+                _db.SettlementLines.Add(line);
+            }
+        }
+
+        private async Task<bool> AutoLinkRecurringLinesAsync(
+            Guid userId, IReadOnlyCollection<Settlement> settlements, CancellationToken ct)
+        {
+            var open = settlements
+                .Where(settlement => settlement.Status != SettlementStatus.Closed
+                    && !settlement.IsExpenseReimbursement
+                    && settlement.Lines.Any(line => line.LedgerEntryId == null))
+                .ToList();
+            if (open.Count == 0) return false;
+
+            var personIds = open.Select(settlement => settlement.CounterpartyId).Distinct().ToList();
+            var rules = await _db.CounterpartyRecurringLines
+                .AsNoTracking()
+                .Where(line => line.UserId == userId
+                    && line.IsActive
+                    && line.ConceptId != null
+                    && personIds.Contains(line.CounterpartyId))
+                .ToListAsync(ct);
+            if (rules.Count == 0) return false;
+
+            var linkedNow = new HashSet<Guid>();
+            var changed = false;
+            foreach (var settlement in open)
+            {
+                foreach (var line in settlement.Lines.Where(line => line.LedgerEntryId == null).ToList())
+                {
+                    var rule = rules.FirstOrDefault(rule => rule.CounterpartyId == settlement.CounterpartyId
+                        && rule.Kind == line.Kind
+                        && SameDescription(rule.Description, line.Description));
+                    if (rule is null) continue;
+
+                    var conceptId = rule.ConceptId!.Value;
+                    var candidates = await _db.LedgerEntries
+                        .AsNoTracking()
+                        .Where(entry => entry.UserId == userId
+                            && entry.ConceptId == conceptId
+                            && entry.Status == EntryStatus.Paid
+                            && entry.ActualAmount != null
+                            && entry.DueDate >= settlement.PeriodStart
+                            && entry.DueDate <= settlement.PeriodEnd)
+                        .Select(entry => new { entry.Id, entry.ActualAmount })
+                        .Take(2)
+                        .ToListAsync(ct);
+                    if (candidates.Count != 1) continue;
+
+                    var candidate = candidates[0];
+                    if (linkedNow.Contains(candidate.Id)
+                        || settlement.Lines.Any(other => other.LedgerEntryId == candidate.Id))
+                        continue;
+
+                    try
+                    {
+                        await ValidateLineEntryLinkAsync(userId, settlement.Id, line.Id, candidate.Id, ct);
+                    }
+                    catch (BusinessRuleException)
+                    {
+                        continue;
+                    }
+
+                    line.LedgerEntryId = candidate.Id;
+                    line.FullAmount = Round(candidate.ActualAmount!.Value);
+                    line.AllocatesPendingEntry = false;
+                    await SettlementEntryCoverage.AllocateAsync(_db, userId, line, ct, allowPassthrough: true);
+                    await SettlementEntryCoverage.RefreshAsync(_db, settlement, ct);
+                    settlement.UpdatedAt = _clock.UtcNow;
+                    linkedNow.Add(candidate.Id);
+                    changed = true;
+                }
+            }
+
+            return changed;
+        }
+
+        private async Task<Dictionary<Guid, IReadOnlyList<SettlementRecurringLineDto>>> RecurringLineDtosAsync(
+            Guid userId, IEnumerable<Guid> personIds, CancellationToken ct)
+        {
+            var ids = personIds.Distinct().ToList();
+            var lines = await _db.CounterpartyRecurringLines
+                .AsNoTracking()
+                .Where(line => line.UserId == userId && ids.Contains(line.CounterpartyId))
+                .OrderBy(line => line.SortOrder)
+                .ThenBy(line => line.CreatedAt)
+                .ToListAsync(ct);
+
+            var conceptIds = lines
+                .Where(line => line.ConceptId != null)
+                .Select(line => line.ConceptId!.Value)
+                .Distinct()
+                .ToList();
+            var conceptNames = conceptIds.Count == 0
+                ? new Dictionary<Guid, string>()
+                : await _db.Concepts
+                    .Where(concept => concept.UserId == userId && conceptIds.Contains(concept.Id))
+                    .ToDictionaryAsync(concept => concept.Id, concept => concept.Name, ct);
+
+            return lines
+                .GroupBy(line => line.CounterpartyId)
+                .ToDictionary(
+                    group => group.Key,
+                    group => (IReadOnlyList<SettlementRecurringLineDto>)group
+                        .Select(line => new SettlementRecurringLineDto(
+                            line.Id,
+                            line.CounterpartyId,
+                            line.Kind.ToString(),
+                            line.Description,
+                            line.Amount,
+                            line.ConceptId,
+                            line.ConceptId is { } conceptId && conceptNames.TryGetValue(conceptId, out var name)
+                                ? name
+                                : null,
+                            line.IsActive,
+                            line.SortOrder))
+                        .ToList());
+        }
+
+        private async Task EnsurePersonAsync(Guid userId, Guid personId, CancellationToken ct)
+        {
+            if (!await _db.Counterparties.AnyAsync(c => c.Id == personId && c.UserId == userId, ct))
+                throw new NotFoundException("No encuentro esa persona.");
+        }
+
+        private static bool SameDescription(string? left, string? right) =>
+            string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
 
         private async Task AddEntryLineAsync(
             Guid userId,

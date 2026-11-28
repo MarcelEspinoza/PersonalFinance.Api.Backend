@@ -6,7 +6,29 @@ namespace PersonalFinance.Api.Features.Settlements
         string Name,
         string? PhoneNumber,
         int OpenSettlements,
-        string? BankName = null);
+        string? BankName = null,
+        IReadOnlyList<SettlementRecurringLineDto>? RecurringLines = null);
+
+    /// <summary>Cargo fijo que se añade solo a cada liquidación nueva de la persona.</summary>
+    public sealed record SettlementRecurringLineDto(
+        Guid Id,
+        Guid CounterpartyId,
+        string Kind,
+        string Description,
+        decimal Amount,
+        Guid? ConceptId,
+        string? ConceptName,
+        bool IsActive,
+        int SortOrder);
+
+    /// <param name="ConceptId">Concepto del recibo con el que se une la línea cuando está pagado.</param>
+    /// <param name="IsActive">Si no viene, se mantiene (activo al crear).</param>
+    public sealed record SaveRecurringLineDto(
+        string Kind,
+        string Description,
+        decimal Amount,
+        Guid? ConceptId,
+        bool? IsActive = null);
 
     /// <param name="BankName">Cómo sale su nombre en el banco, para cazar sus transferencias al importar.</param>
     public sealed record SavePersonDto(string Name, string? PhoneNumber, string? BankName = null);

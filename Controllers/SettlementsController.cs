@@ -48,6 +48,46 @@ namespace PersonalFinance.Api.Controllers
             return Ok(await _service.SavePersonAsync(userId.Value, id, dto, ct));
         }
 
+        [HttpGet("people/{personId:guid}/recurring-lines")]
+        public async Task<ActionResult<IReadOnlyList<SettlementRecurringLineDto>>> RecurringLines(
+            Guid personId, CancellationToken ct)
+        {
+            var userId = User.GetUserId();
+            if (userId is null) return Unauthorized();
+
+            return Ok(await _service.GetRecurringLinesAsync(userId.Value, personId, ct));
+        }
+
+        [HttpPost("people/{personId:guid}/recurring-lines")]
+        public async Task<ActionResult<SettlementRecurringLineDto>> CreateRecurringLine(
+            Guid personId, [FromBody] SaveRecurringLineDto dto, CancellationToken ct)
+        {
+            var userId = User.GetUserId();
+            if (userId is null) return Unauthorized();
+
+            return Ok(await _service.SaveRecurringLineAsync(userId.Value, personId, null, dto, ct));
+        }
+
+        [HttpPut("people/{personId:guid}/recurring-lines/{lineId:guid}")]
+        public async Task<ActionResult<SettlementRecurringLineDto>> UpdateRecurringLine(
+            Guid personId, Guid lineId, [FromBody] SaveRecurringLineDto dto, CancellationToken ct)
+        {
+            var userId = User.GetUserId();
+            if (userId is null) return Unauthorized();
+
+            return Ok(await _service.SaveRecurringLineAsync(userId.Value, personId, lineId, dto, ct));
+        }
+
+        [HttpDelete("people/{personId:guid}/recurring-lines/{lineId:guid}")]
+        public async Task<IActionResult> DeleteRecurringLine(Guid personId, Guid lineId, CancellationToken ct)
+        {
+            var userId = User.GetUserId();
+            if (userId is null) return Unauthorized();
+
+            await _service.DeleteRecurringLineAsync(userId.Value, personId, lineId, ct);
+            return NoContent();
+        }
+
         [HttpGet]
         public async Task<ActionResult<IReadOnlyList<SettlementSummaryDto>>> List(CancellationToken ct)
         {

@@ -492,6 +492,28 @@ namespace PersonalFinance.Api.Data.Configuration
                 e.HasIndex(x => x.SettlementId);
                 e.HasIndex(x => x.LedgerEntryId);
             });
+
+            b.Entity<PersonalFinance.Domain.Settlements.Entities.CounterpartyRecurringLine>(e =>
+            {
+                e.ToTable("CounterpartyRecurringLines");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Description).IsRequired().HasMaxLength(200);
+                e.Property(x => x.Amount).HasColumnType(Money);
+                e.Property(x => x.Kind).HasConversion<int>();
+
+                e.HasOne<Counterparty>()
+                    .WithMany()
+                    .HasForeignKey(x => x.CounterpartyId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                e.HasOne<Concept>()
+                    .WithMany()
+                    .HasForeignKey(x => x.ConceptId)
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                e.HasIndex(x => new { x.UserId, x.CounterpartyId });
+                e.HasIndex(x => x.ConceptId);
+            });
         }
     }
 }

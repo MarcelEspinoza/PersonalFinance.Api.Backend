@@ -66,6 +66,8 @@ namespace PersonalFinance.Api.Data
             Set<PersonalFinance.Domain.Settlements.Entities.Settlement>();
         public DbSet<PersonalFinance.Domain.Settlements.Entities.SettlementLine> SettlementLines =>
             Set<PersonalFinance.Domain.Settlements.Entities.SettlementLine>();
+        public DbSet<PersonalFinance.Domain.Settlements.Entities.CounterpartyRecurringLine> CounterpartyRecurringLines =>
+            Set<PersonalFinance.Domain.Settlements.Entities.CounterpartyRecurringLine>();
 
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)

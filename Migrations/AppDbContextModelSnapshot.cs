@@ -2291,6 +2291,55 @@ namespace PersonalFinance.Api.Migrations
                     b.ToTable("SavingsGoals", (string)null);
                 });
 
+            modelBuilder.Entity("PersonalFinance.Domain.Settlements.Entities.CounterpartyRecurringLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<Guid?>("ConceptId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("CounterpartyId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConceptId");
+
+                    b.HasIndex("CounterpartyId");
+
+                    b.HasIndex("UserId", "CounterpartyId");
+
+                    b.ToTable("CounterpartyRecurringLines", (string)null);
+                });
+
             modelBuilder.Entity("PersonalFinance.Domain.Settlements.Entities.Settlement", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2893,6 +2942,20 @@ namespace PersonalFinance.Api.Migrations
                     b.Navigation("Account");
 
                     b.Navigation("Counterparty");
+                });
+
+            modelBuilder.Entity("PersonalFinance.Domain.Settlements.Entities.CounterpartyRecurringLine", b =>
+                {
+                    b.HasOne("PersonalFinance.Domain.Ledger.Entities.Concept", null)
+                        .WithMany()
+                        .HasForeignKey("ConceptId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PersonalFinance.Domain.Ledger.Entities.Counterparty", null)
+                        .WithMany()
+                        .HasForeignKey("CounterpartyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PersonalFinance.Domain.Settlements.Entities.Settlement", b =>
