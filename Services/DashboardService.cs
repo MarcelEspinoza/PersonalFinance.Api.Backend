@@ -67,7 +67,8 @@ namespace PersonalFinance.Api.Services
                     accounts.Max(account => account.OpeningDate).Year,
                     accounts.Max(account => account.OpeningDate).Month,
                     1);
-            var defaultMonth = latestOpeningMonth > calendarMonth ? latestOpeningMonth : calendarMonth;
+            var defaultMonth = await FirstOpenMonthAsync(
+                userId, latestOpeningMonth > calendarMonth ? latestOpeningMonth : calendarMonth, ct);
             var currentMonth = requestedYear is >= 2000 and <= 2100 && requestedMonth is >= 1 and <= 12
                 ? new DateOnly(requestedYear.Value, requestedMonth.Value, 1)
                 : defaultMonth;
@@ -304,6 +305,18 @@ namespace PersonalFinance.Api.Services
                 MinYear = minMonth.Year,
                 MinMonth = minMonth.Month
             };
+        }
+
+        /// <summary>
+        /// Skips months already closed: after the payroll the calendar month is over
+        /// and the dashboard should open the financial month that is running.
+        /// </summary>
+        private async Task<DateOnly> FirstOpenMonthAsync(Guid userId, DateOnly from, CancellationToken ct)
+        {
+            var closedMonths = await MonthForecastLoader.LoadClosedMonthsAsync(_db, userId, from, from.AddMonths(11), ct);
+            var month = from;
+            while (closedMonths.Contains(month)) month = month.AddMonths(1);
+            return month;
         }
     }
 }
