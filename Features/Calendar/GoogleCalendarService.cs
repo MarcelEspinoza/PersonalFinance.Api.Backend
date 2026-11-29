@@ -13,7 +13,8 @@ namespace PersonalFinance.Api.Features.Calendar
 {
     public sealed record GoogleCalendarStateDto(
         bool Configured, bool Connected, bool NeedsReconnect, int PendingCount,
-        DateTime? LastSyncedAt, string? Error, string TimeZone, int ZeusColorId, int PasanacoColorId);
+        DateTime? LastSyncedAt, string? Error, string TimeZone, int ZeusColorId, int PasanacoColorId,
+                int TripColorId);
 
     public sealed class GoogleCalendarService(
         AppDbContext db, GoogleCalendarSettings settings, GoogleCalendarTokenProtector protector,
@@ -33,12 +34,14 @@ namespace PersonalFinance.Api.Features.Calendar
                 connection?.NeedsReconnect ?? false, await pending.CountAsync(ct), lastSyncedAt,
                 connection?.LastError ?? pendingError, settings.TimeZone,
                 connection?.ZeusColorId ?? GoogleCalendarConnection.DefaultZeusColorId,
-                connection?.PasanacoColorId ?? GoogleCalendarConnection.DefaultPasanacoColorId);
+                connection?.PasanacoColorId ?? GoogleCalendarConnection.DefaultPasanacoColorId,
+                connection?.TripColorId ?? GoogleCalendarConnection.DefaultTripColorId);
         }
 
-        public async Task UpdateColorsAsync(Guid userId, int zeusColorId, int pasanacoColorId, CancellationToken ct)
+        public async Task UpdateColorsAsync(
+            Guid userId, int zeusColorId, int pasanacoColorId, int? tripColorId, CancellationToken ct)
         {
-            if (zeusColorId is < 1 or > 11 || pasanacoColorId is < 1 or > 11)
+            if (zeusColorId is < 1 or > 11 || pasanacoColorId is < 1 or > 11 || tripColorId is < 1 or > 11)
                 throw new BusinessRuleException("Selecciona colores válidos de Google Calendar.");
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var connection = await db.GoogleCalendarConnections.FirstOrDefaultAsync(item => item.UserId == userId, ct);
@@ -47,13 +50,15 @@ namespace PersonalFinance.Api.Features.Calendar
                 connection = new GoogleCalendarConnection { UserId = userId };
                 db.GoogleCalendarConnections.Add(connection);
             }
-            else if (connection.ZeusColorId == zeusColorId && connection.PasanacoColorId == pasanacoColorId)
+            else if (connection.ZeusColorId == zeusColorId && connection.PasanacoColorId == pasanacoColorId
+                && (tripColorId is null || connection.TripColorId == tripColorId))
             {
                 await transaction.CommitAsync(ct);
                 return;
             }
             connection.ZeusColorId = zeusColorId;
             connection.PasanacoColorId = pasanacoColorId;
+            if (tripColorId.HasValue) connection.TripColorId = tripColorId.Value;
             connection.Generation = Guid.NewGuid();
             connection.LeaseId = null;
             connection.LeaseUntil = null;

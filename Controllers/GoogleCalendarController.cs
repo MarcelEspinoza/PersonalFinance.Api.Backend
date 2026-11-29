@@ -20,6 +20,9 @@ namespace PersonalFinance.Api.Controllers
 
         [Range(1, 11)]
         public int PasanacoColorId { get; set; }
+
+        [Range(1, 11)]
+        public int? TripColorId { get; set; }
     }
 
     [ApiController]
@@ -49,7 +52,7 @@ namespace PersonalFinance.Api.Controllers
         {
             var userId = User.GetUserId();
             if (userId is null) return Unauthorized();
-            await service.UpdateColorsAsync(userId.Value, dto.ZeusColorId, dto.PasanacoColorId, ct);
+            await service.UpdateColorsAsync(userId.Value, dto.ZeusColorId, dto.PasanacoColorId, dto.TripColorId, ct);
             return Ok(await service.GetStateAsync(userId.Value, ct));
         }
 

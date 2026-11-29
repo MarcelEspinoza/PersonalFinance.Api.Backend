@@ -4,12 +4,16 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PersonalFinance.Api.Data;
+using PersonalFinance.Api.Features.Trips;
 using PersonalFinance.Api.Models.Entities;
+using PersonalFinance.Domain.Ledger.Enums;
 
 namespace PersonalFinance.Api.Features.Calendar
 {
     public sealed class GoogleCalendarProjection(AppDbContext db, GoogleCalendarSettings settings)
     {
+        private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+
         public async Task ReconcileAsync(GoogleCalendarConnection connection, DateTime now, CancellationToken ct)
         {
             var userId = connection.UserId;
@@ -60,6 +64,30 @@ namespace PersonalFinance.Api.Features.Calendar
                         null, null, $"Pasanaco: {pasanaco.Name}. Este evento no confirma que se haya pagado.",
                         connection.PasanacoColorId);
                 }
+            }
+            var trips = await db.Trips.AsNoTracking().Where(item => item.UserId == userId).ToListAsync(ct);
+            var tripEntries = await db.TripEntries.AsNoTracking()
+                .Where(link => link.Trip!.UserId == userId && link.LedgerEntry!.UserId == userId
+                    && link.LedgerEntry.Status != EntryStatus.Skipped)
+                .Select(link => new
+                {
+                    link.TripId, link.LedgerEntry!.Status, link.LedgerEntry.ActualAmount, link.LedgerEntry.ForecastAmount
+                })
+                .ToListAsync(ct);
+            var tripAmounts = tripEntries.ToLookup(entry => entry.TripId,
+                entry => (entry.Status, Amount: TripService.EntryAmount(entry.Status, entry.ActualAmount, entry.ForecastAmount)));
+            foreach (var trip in trips)
+            {
+                var key = "trip:" + trip.Id.ToString("N");
+                var amounts = tripAmounts[trip.Id].ToList();
+                var total = amounts.Sum(item => item.Amount);
+                var pending = total - amounts.Where(item => item.Status == EntryStatus.Paid).Sum(item => item.Amount);
+                var title = string.IsNullOrWhiteSpace(trip.Destination)
+                    ? $"Viaje · {trip.Name}" : $"Viaje · {trip.Name} · {trip.Destination}";
+                var summary = $"Total: {Euros(total)} · Pendiente: {Euros(pending)}";
+                var description = string.IsNullOrWhiteSpace(trip.Notes) ? summary : $"{trip.Notes}\n\n{summary}";
+                desired[key] = Event(userId, key, title, trip.StartDate, null, null, description,
+                    connection.TripColorId, trip.EndDate.AddDays(1));
             }
             var reminders = await db.Reminders.AsNoTracking().Where(item => item.UserId == userId).ToListAsync(ct);
             foreach (var reminder in reminders)
@@ -151,6 +179,9 @@ namespace PersonalFinance.Api.Features.Calendar
                 throw new GoogleCalendarRemoteException("Un horario de Zeus coincide con una hora inexistente por el cambio de hora. Corrige ese registro.");
             return new DateTimeOffset(local, timeZone.GetUtcOffset(local));
         }
+
+        private static string Euros(decimal amount) =>
+            amount.ToString("N2", Spanish) + " €";
 
         private static void Reset(GoogleSyncItem item, DateTime now)
         {

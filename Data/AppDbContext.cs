@@ -31,6 +31,8 @@ namespace PersonalFinance.Api.Data
         public DbSet<ZeusHourPass> ZeusHourPasses => Set<ZeusHourPass>();
         public DbSet<ZeusHourUsage> ZeusHourUsages => Set<ZeusHourUsage>();
         public DbSet<ZeusCareStay> ZeusCareStays => Set<ZeusCareStay>();
+        public DbSet<Trip> Trips => Set<Trip>();
+        public DbSet<TripEntry> TripEntries => Set<TripEntry>();
         public DbSet<GoogleCalendarConnection> GoogleCalendarConnections => Set<GoogleCalendarConnection>();
         public DbSet<GoogleCalendarAuthorization> GoogleCalendarAuthorizations => Set<GoogleCalendarAuthorization>();
         public DbSet<GoogleSyncItem> GoogleSyncItems => Set<GoogleSyncItem>();
@@ -240,6 +242,25 @@ namespace PersonalFinance.Api.Data
                 entity.HasIndex(stay => new { stay.UserId, stay.Provider, stay.Date });
                 entity.HasOne(stay => stay.LedgerEntry).WithMany()
                     .HasForeignKey(stay => stay.LedgerEntryId).OnDelete(DeleteBehavior.Restrict);
+            });
+            modelBuilder.Entity<Trip>(entity =>
+            {
+                entity.ToTable("Trips");
+                entity.HasKey(trip => trip.Id);
+                entity.Property(trip => trip.Name).HasMaxLength(150).IsRequired();
+                entity.Property(trip => trip.Destination).HasMaxLength(150);
+                entity.Property(trip => trip.Notes).HasMaxLength(500);
+                entity.HasIndex(trip => new { trip.UserId, trip.StartDate });
+            });
+            modelBuilder.Entity<TripEntry>(entity =>
+            {
+                entity.ToTable("TripEntries");
+                entity.HasKey(link => link.LedgerEntryId);
+                entity.HasIndex(link => new { link.TripId, link.LedgerEntryId }).IsUnique();
+                entity.HasOne(link => link.Trip).WithMany(trip => trip.Entries)
+                    .HasForeignKey(link => link.TripId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(link => link.LedgerEntry).WithOne()
+                    .HasForeignKey<TripEntry>(link => link.LedgerEntryId).OnDelete(DeleteBehavior.Cascade);
             });
         }
 

@@ -183,6 +183,7 @@ builder.Services.AddScoped<PersonalFinance.Api.Features.Settlements.ISettlementS
 builder.Services.AddScoped<PersonalFinance.Api.Features.Reminders.IReminderService,
     PersonalFinance.Api.Features.Reminders.ReminderService>();
 builder.Services.AddScoped<PersonalFinance.Api.Features.Zeus.ZeusService>();
+builder.Services.AddScoped<PersonalFinance.Api.Features.Trips.TripService>();
 builder.Services.AddSingleton<PersonalFinance.Api.Features.Calendar.GoogleCalendarSettings>();
 builder.Services.AddSingleton<PersonalFinance.Api.Features.Calendar.GoogleCalendarTokenProtector>();
 builder.Services.AddHttpClient<PersonalFinance.Api.Features.Calendar.GoogleCalendarClient>(

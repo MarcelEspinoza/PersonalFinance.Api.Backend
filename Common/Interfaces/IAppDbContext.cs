@@ -44,6 +44,8 @@ namespace PersonalFinance.Api.Common.Interfaces
         DbSet<PersonalFinance.Api.Models.Entities.ZeusHourPass> ZeusHourPasses { get; }
         DbSet<PersonalFinance.Api.Models.Entities.ZeusHourUsage> ZeusHourUsages { get; }
         DbSet<PersonalFinance.Api.Models.Entities.ZeusCareStay> ZeusCareStays { get; }
+        DbSet<PersonalFinance.Api.Models.Entities.Trip> Trips { get; }
+        DbSet<PersonalFinance.Api.Models.Entities.TripEntry> TripEntries { get; }
 
         Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     }

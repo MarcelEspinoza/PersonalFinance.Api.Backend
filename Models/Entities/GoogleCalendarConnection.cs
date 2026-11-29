@@ -4,6 +4,7 @@ namespace PersonalFinance.Api.Models.Entities
     {
         public const int DefaultZeusColorId = 3;
         public const int DefaultPasanacoColorId = 10;
+        public const int DefaultTripColorId = 7;
 
         public Guid UserId { get; set; }
         public Guid Generation { get; set; } = Guid.NewGuid();
@@ -12,6 +13,7 @@ namespace PersonalFinance.Api.Models.Entities
         public string? TaskListId { get; set; }
         public int ZeusColorId { get; set; } = DefaultZeusColorId;
         public int PasanacoColorId { get; set; } = DefaultPasanacoColorId;
+        public int TripColorId { get; set; } = DefaultTripColorId;
         public DateTime? AccessTokenExpiresAt { get; set; }
         public DateTime? ConnectedAt { get; set; }
         public DateTime? LastSyncedAt { get; set; }

@@ -579,6 +579,11 @@ namespace PersonalFinance.Api.Migrations
                         .HasMaxLength(1024)
                         .HasColumnType("varchar(1024)");
 
+                    b.Property<int>("TripColorId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(7);
+
                     b.Property<int>("ZeusColorId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
@@ -1078,6 +1083,63 @@ namespace PersonalFinance.Api.Migrations
                     b.HasIndex("SavingAccountId");
 
                     b.ToTable("SavingMovements");
+                });
+
+            modelBuilder.Entity("PersonalFinance.Api.Models.Entities.Trip", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Destination")
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "StartDate");
+
+                    b.ToTable("Trips", (string)null);
+                });
+
+            modelBuilder.Entity("PersonalFinance.Api.Models.Entities.TripEntry", b =>
+                {
+                    b.Property<Guid>("LedgerEntryId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("LedgerEntryId");
+
+                    b.HasIndex("TripId", "LedgerEntryId")
+                        .IsUnique();
+
+                    b.ToTable("TripEntries", (string)null);
                 });
 
             modelBuilder.Entity("PersonalFinance.Api.Models.Entities.User", b =>
@@ -2654,6 +2716,25 @@ namespace PersonalFinance.Api.Migrations
                     b.Navigation("SavingAccount");
                 });
 
+            modelBuilder.Entity("PersonalFinance.Api.Models.Entities.TripEntry", b =>
+                {
+                    b.HasOne("PersonalFinance.Domain.Ledger.Entities.LedgerEntry", "LedgerEntry")
+                        .WithOne()
+                        .HasForeignKey("PersonalFinance.Api.Models.Entities.TripEntry", "LedgerEntryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PersonalFinance.Api.Models.Entities.Trip", "Trip")
+                        .WithMany("Entries")
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("LedgerEntry");
+
+                    b.Navigation("Trip");
+                });
+
             modelBuilder.Entity("PersonalFinance.Api.Models.Entities.ZeusCareStay", b =>
                 {
                     b.HasOne("PersonalFinance.Domain.Ledger.Entities.LedgerEntry", "LedgerEntry")
@@ -3010,6 +3091,11 @@ namespace PersonalFinance.Api.Migrations
             modelBuilder.Entity("PersonalFinance.Api.Models.Entities.SavingAccount", b =>
                 {
                     b.Navigation("Movements");
+                });
+
+            modelBuilder.Entity("PersonalFinance.Api.Models.Entities.Trip", b =>
+                {
+                    b.Navigation("Entries");
                 });
 
             modelBuilder.Entity("PersonalFinance.Domain.Ledger.Entities.Account", b =>
