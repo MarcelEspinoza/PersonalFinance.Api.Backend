@@ -51,47 +51,7 @@ namespace PersonalFinance.Api.Services
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
             var loans = await _context.Loans.AsNoTracking()
                 .Where(loan => loan.UserId == userId).ToListAsync(ct);
-            var items = new List<LoanOverviewItemDto>();
-            foreach (var loan in loans.Where(loan => loan.ArchivedAt is null &&
-                !loan.Status.Equals("paid", StringComparison.OrdinalIgnoreCase) &&
-                !loan.Status.Equals("cancelled", StringComparison.OrdinalIgnoreCase) &&
-                loan.OutstandingAmount > 0m))
-            {
-                var bank = loan.Type == LoanType.Bank;
-                var next = bank ? loan.NextPaymentDate : loan.DueDate;
-                var nextDate = next.HasValue ? DateOnly.FromDateTime(next.Value.DateTime) : (DateOnly?)null;
-                var completion = loan.DueDate.HasValue
-                    ? DateOnly.FromDateTime(loan.DueDate.Value.DateTime) : (DateOnly?)null;
-                if (completion < today) completion = null;
-                items.Add(new(
-                    loan.Id, "loan", loan.Name, loan.Type == LoanType.Given ? "in" : "out",
-                    loan.OutstandingAmount, nextDate,
-                    bank ? loan.NextPaymentAmount : loan.OutstandingAmount,
-                    completion, null, null));
-            }
-
-            var settlements = await _context.Settlements.AsNoTracking()
-                .Include(settlement => settlement.Lines)
-                .Where(settlement => settlement.UserId == userId).ToListAsync(ct);
-            var names = await _context.Counterparties.AsNoTracking()
-                .Where(person => person.UserId == userId && person.IsActive)
-                .ToDictionaryAsync(person => person.Id, person => person.Name, ct);
-            var forecast = SettlementForecast.Evaluate(settlements, names)
-                .ToDictionary(state => state.SettlementId);
-            foreach (var group in settlements.GroupBy(settlement => settlement.CounterpartyId))
-            {
-                if (!names.TryGetValue(group.Key, out var name)) continue;
-                foreach (var settlement in SettlementForecast.Open(group))
-                {
-                    var remaining = SettlementForecast.Remaining(settlement);
-                    var expected = forecast[settlement.Id].Expectation;
-                    var completion = settlement.ExpectedDate >= today ? settlement.ExpectedDate : null;
-                    items.Add(new(
-                        settlement.Id, "settlement", settlement.Title, remaining > 0m ? "in" : "out",
-                        Math.Abs(remaining), expected?.Date, expected?.Amount,
-                        completion, name, null));
-                }
-            }
+            var items = await LoanOverviewItems.LoadAsync(_context, userId, loans, today, ct);
 
             bool InMonth(LoanOverviewItemDto item) =>
                 item.NextDate is { } date && date.Year == year && date.Month == month;

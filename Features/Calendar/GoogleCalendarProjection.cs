@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using PersonalFinance.Api.Data;
 using PersonalFinance.Api.Features.Trips;
 using PersonalFinance.Api.Models.Entities;
+using PersonalFinance.Api.Services;
 using PersonalFinance.Domain.Ledger.Enums;
 
 namespace PersonalFinance.Api.Features.Calendar
@@ -88,6 +89,25 @@ namespace PersonalFinance.Api.Features.Calendar
                 var description = string.IsNullOrWhiteSpace(trip.Notes) ? summary : $"{trip.Notes}\n\n{summary}";
                 desired[key] = Event(userId, key, title, trip.StartDate, null, null, description,
                     connection.TripColorId, trip.EndDate.AddDays(1));
+            }
+            var loans = await db.Loans.AsNoTracking().Where(loan => loan.UserId == userId).ToListAsync(ct);
+            var pasanacoLoans = loans.Where(loan => loan.PasanacoId != null).Select(loan => loan.Id).ToHashSet();
+            var today = DateOnly.FromDateTime(now);
+            foreach (var debt in await LoanOverviewItems.LoadAsync(db, userId, loans, today, ct))
+            {
+                if (pasanacoLoans.Contains(debt.Id)) continue;
+                if (debt.NextDate is not { } paymentDate || debt.NextAmount is not > 0m) continue;
+                var key = "debt-payment:" + debt.Id.ToString("N");
+                var incoming = debt.Direction == "in";
+                var name = debt.CounterpartyName ?? debt.Title;
+                var title = $"{(incoming ? "Cobro" : "Pago")} · {name} · {Euros(debt.NextAmount.Value)}";
+                var pendingLine = incoming
+                    ? $"Te quedan por cobrar {Euros(debt.RemainingAmount)} en total."
+                    : $"Te quedan por pagar {Euros(debt.RemainingAmount)} en total.";
+                var description = debt.CounterpartyName is null
+                    ? $"{pendingLine}\nEste evento no confirma el pago."
+                    : $"{debt.Title}\n{pendingLine}\nEste evento no confirma el pago.";
+                desired[key] = Event(userId, key, title, paymentDate, null, null, description, connection.DebtColorId);
             }
             var reminders = await db.Reminders.AsNoTracking().Where(item => item.UserId == userId).ToListAsync(ct);
             foreach (var reminder in reminders)

@@ -12,7 +12,9 @@ namespace PersonalFinance.Api.Models.Dtos
         decimal? NextAmount,
         DateOnly? CompletionDate,
         string? CounterpartyName,
-        string? AccountName);
+        string? AccountName,
+        decimal TotalAmount,
+        decimal PaidAmount);
 
     public sealed record LoanOverviewDto(
         decimal Payable,

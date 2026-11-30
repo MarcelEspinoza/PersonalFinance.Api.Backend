@@ -544,6 +544,11 @@ namespace PersonalFinance.Api.Migrations
                     b.Property<DateTime?>("ConnectedAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<int>("DebtColorId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(11);
+
                     b.Property<Guid>("Generation")
                         .HasColumnType("char(36)");
 
