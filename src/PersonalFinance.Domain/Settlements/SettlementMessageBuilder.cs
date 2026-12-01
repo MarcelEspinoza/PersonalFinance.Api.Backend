@@ -52,16 +52,14 @@ namespace PersonalFinance.Domain.Settlements
             text.Append('*');
             text.Append(title.ToUpperInvariant());
             text.Append('*');
-            text.AppendLine();
 
             AppendSection(text, lines, SettlementLineKind.Charge, "GASTOS", "TOTAL GASTOS");
 
             if (settlement.CarriedOverAmount != 0m)
             {
                 text.AppendLine();
-                text.Append("*PENDIENTE ANTERIOR: ");
-                text.Append(Money(settlement.CarriedOverAmount));
-                text.Append('*');
+                text.AppendLine();
+                text.Append(CarriedOverSummary(settlement.CarriedOverAmount));
             }
 
             AppendSection(
@@ -77,10 +75,7 @@ namespace PersonalFinance.Domain.Settlements
 
             text.AppendLine();
             text.AppendLine();
-            text.Append("*TOTAL PENDIENTE ");
-            text.Append(totals.Pending >= 0m ? "➡️ " : "(a tu favor) ");
-            text.Append(Money(Math.Abs(totals.Pending)));
-            text.Append('*');
+            text.Append(PendingSummary(totals.Pending));
 
             if (!string.IsNullOrWhiteSpace(settlement.ClosingNote))
             {
@@ -145,6 +140,19 @@ namespace PersonalFinance.Domain.Settlements
             text.Append(Money(section.Sum(line => line.Amount) + (hasLinkedLoan ? linkedLoanOutstanding : 0m)));
             text.Append('*');
         }
+
+        private static string CarriedOverSummary(decimal carriedOver) =>
+            carriedOver > 0m
+                ? "*DEL MES ANTERIOR ME QUEDASTE DEBIENDO: " + Money(carriedOver) + "*"
+                : "*DEL MES ANTERIOR TE QUEDÉ DEBIENDO YO: " + Money(-carriedOver) + "*";
+
+        private static string PendingSummary(decimal pending) =>
+            pending switch
+            {
+                > 0m => "*ME TIENES QUE PASAR ➡️ " + Money(pending) + "*",
+                < 0m => "*TE TENGO QUE PASAR YO ➡️ " + Money(-pending) + "*",
+                _ => "*ESTAMOS A MANO ✅*"
+            };
 
         private static string Money(decimal amount) =>
             amount.ToString("N2", Spanish) + " €";
