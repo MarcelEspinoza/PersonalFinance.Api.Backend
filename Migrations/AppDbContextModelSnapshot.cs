@@ -849,6 +849,9 @@ namespace PersonalFinance.Api.Migrations
                         .IsRequired()
                         .HasColumnType("varchar(255)");
 
+                    b.Property<bool>("QuotaPaidByMe")
+                        .HasColumnType("tinyint(1)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PasanacoId", "AssignedNumber")

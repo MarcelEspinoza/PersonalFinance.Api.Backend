@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using PersonalFinance.Api.Common.Interfaces;
 using PersonalFinance.Api.Models.Entities;
 using PersonalFinance.Domain.Ledger.Entities;
+using PersonalFinance.Domain.Ledger.Enums;
 
 namespace PersonalFinance.Api.Features.Ledger.Common
 {
@@ -197,5 +198,70 @@ namespace PersonalFinance.Api.Features.Ledger.Common
 
         private static string? RecipientOf(IReadOnlyList<Participant> participants, int round) =>
             participants.FirstOrDefault(participant => participant.AssignedNumber == round)?.Name;
+
+        /// <summary>
+        /// When an outgoing «Pasanaco» entry is paid or covered, marks as paid the quotas of that
+        /// month for the participants whose quota the user pays.
+        /// </summary>
+        public static async Task MarkQuotasPaidByMeAsync(
+            IAppDbContext db, Guid userId, IEnumerable<LedgerEntry> entries, CancellationToken ct)
+        {
+            var outgoing = entries.Where(entry => entry.Direction == EntryDirection.Out).ToList();
+            if (outgoing.Count == 0) return;
+
+            var conceptIds = outgoing.Select(entry => entry.ConceptId).Distinct().ToList();
+            var pasanacoConceptIds = (await db.Concepts.AsNoTracking()
+                    .Where(concept => concept.UserId == userId && conceptIds.Contains(concept.Id))
+                    .Select(concept => new { concept.Id, concept.Name })
+                    .ToListAsync(ct))
+                .Where(concept => concept.Name.Trim().StartsWith(PasanacoConceptPrefix, StringComparison.OrdinalIgnoreCase))
+                .Select(concept => concept.Id)
+                .ToHashSet();
+            var paidEntries = outgoing.Where(entry => pasanacoConceptIds.Contains(entry.ConceptId)).ToList();
+            if (paidEntries.Count == 0) return;
+
+            var pasanacos = await db.Pasanacos
+                .Include(pasanaco => pasanaco.Participants)
+                .Where(pasanaco => pasanaco.UserId == userId && !pasanaco.IsCompleted)
+                .ToListAsync(ct);
+
+            foreach (var entry in paidEntries)
+            {
+                var month = FirstDayOf(entry.DueDate);
+                var paidOn = (entry.ValueDate ?? entry.DueDate).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+                foreach (var pasanaco in pasanacos)
+                {
+                    var round = RoundOf(pasanaco, month);
+                    if (round < 1 || round > pasanaco.TotalParticipants) continue;
+
+                    foreach (var participant in pasanaco.Participants.Where(participant => participant.QuotaPaidByMe))
+                    {
+                        var payment = db.PasanacoPayments.Local.FirstOrDefault(item =>
+                                item.PasanacoId == pasanaco.Id && item.ParticipantId == participant.Id &&
+                                item.Year == month.Year && item.Month == month.Month)
+                            ?? await db.PasanacoPayments.FirstOrDefaultAsync(item =>
+                                item.PasanacoId == pasanaco.Id && item.ParticipantId == participant.Id &&
+                                item.Year == month.Year && item.Month == month.Month, ct);
+                        if (payment is null)
+                        {
+                            payment = new PasanacoPayment
+                            {
+                                PasanacoId = pasanaco.Id,
+                                ParticipantId = participant.Id,
+                                Month = month.Month,
+                                Year = month.Year
+                            };
+                            db.PasanacoPayments.Add(payment);
+                        }
+
+                        if (payment.Paid) continue;
+                        payment.Paid = true;
+                        payment.PaymentDate = paidOn;
+                    }
+                }
+            }
+        }
+
+        private const string PasanacoConceptPrefix = "Pasanaco";
     }
 }

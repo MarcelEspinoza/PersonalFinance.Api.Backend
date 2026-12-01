@@ -193,9 +193,23 @@ namespace PersonalFinance.Api.Services
                     Id = p.Id,
                     Name = p.Name,
                     AssignedNumber = p.AssignedNumber,
-                    HasReceived = p.HasReceived
+                    HasReceived = p.HasReceived,
+                    QuotaPaidByMe = p.QuotaPaidByMe
                 })
                 .ToListAsync();
+        }
+
+        public async Task SetQuotaPaidByMeAsync(string pasanacoId, string participantId, Guid userId, bool quotaPaidByMe)
+        {
+            var pasanaco = await GetOwnedPasanacoAsync(pasanacoId, userId);
+            EnsureActive(pasanaco);
+
+            var participant = await _context.Participants
+                .FirstOrDefaultAsync(p => p.Id == participantId && p.PasanacoId == pasanacoId);
+            if (participant is null) throw new ValidationException("Participante no válido");
+
+            participant.QuotaPaidByMe = quotaPaidByMe;
+            await _context.SaveChangesAsync();
         }
 
         public async Task AddParticipantAsync(string pasanacoId, Guid userId, CreateParticipantDto dto)

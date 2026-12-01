@@ -66,6 +66,7 @@ namespace PersonalFinance.Api.Features.Ledger.Commands.ConfirmLedgerEntry
                     throw new BusinessRuleException("Elige una cuenta activa con inicio contable anterior al pago de Zeus.");
             }
 
+            await PasanacoImportQuotas.MarkQuotasPaidByMeAsync(_db, request.UserId, new[] { entry }, ct);
             await _db.SaveChangesAsync(ct);
 
             entry.Account = entry.AccountId is null

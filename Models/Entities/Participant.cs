@@ -9,6 +9,7 @@ namespace PersonalFinance.Api.Models.Entities
         public string Name { get; set; } = string.Empty;
         public int AssignedNumber { get; set; }
         public bool HasReceived { get; set; } = false;
+        public bool QuotaPaidByMe { get; set; }
 
         public string PasanacoId { get; set; } = string.Empty;
         public Pasanaco Pasanaco { get; set; } = null!;

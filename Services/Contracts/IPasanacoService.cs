@@ -27,6 +27,7 @@ namespace PersonalFinance.Api.Services.Contracts
 
         Task<IEnumerable<ParticipantDto>> GetParticipantsAsync(string pasanacoId, Guid userId);
         Task AddParticipantAsync(string pasanacoId, Guid userId, CreateParticipantDto dto);
+        Task SetQuotaPaidByMeAsync(string pasanacoId, string participantId, Guid userId, bool quotaPaidByMe);
         Task DeleteParticipantAsync(string pasanacoId, string participantId, Guid userId);
 
         Task<IEnumerable<PasanacoPaymentDto>> GetPaymentsAsync(string pasanacoId, Guid userId, int month, int year);

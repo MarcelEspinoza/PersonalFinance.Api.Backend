@@ -407,6 +407,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             var bookedDeductions = new List<(Guid PlannedEntryId, decimal Amount)>();
             var settlementCandidates = new List<SettlementPaymentCandidate>();
             var pasanacoRows = new List<ImportRow>();
+            var settledForecasts = new List<LedgerEntry>();
             var bookedObligations = new List<ImportRow>();
             foreach (var row in batch.Rows.Where(row => row.Status == ImportRowStatus.Pending))
             {
@@ -580,6 +581,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                     forecastEntry.Description = row.RawDescription;
                     forecastEntry.UpdatedAt = DateTime.UtcNow;
                     row.LedgerEntryId = forecastEntry.Id;
+                    settledForecasts.Add(forecastEntry);
                     AddTransferMirror(forecastEntry, mirrorAccountByConcept);
                     if (!forecastEntry.IsTransfer)
                         settlementCandidates.Add(new(forecastEntry.Id, row.RawDescription, row.Amount, row.ValueDate));
@@ -714,10 +716,13 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                     planned.Notes = ImportPlannedLinks.AppendNote(
                         planned.Notes,
                         $"Cubierto por {ImportPlannedLinks.Movements(count)} ({ImportPlannedLinks.Money(total)}).");
+                    settledForecasts.Add(planned);
                 }
 
                 planned.UpdatedAt = DateTime.UtcNow;
             }
+
+            await PasanacoImportQuotas.MarkQuotasPaidByMeAsync(_db, userId, settledForecasts, ct);
 
             obligationValidation = await ImportObligationLinks.ValidateAsync(
                 _db, userId, bookedObligations, ct, includeBooked: true);

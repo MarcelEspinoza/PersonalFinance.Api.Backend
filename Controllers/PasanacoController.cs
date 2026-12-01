@@ -154,6 +154,16 @@ namespace PersonalFinance.Api.Controllers
             return NoContent();
         }
 
+        [HttpPut("{id}/participants/{participantId}/quota-paid-by-me")]
+        public async Task<IActionResult> SetQuotaPaidByMe(string id, string participantId, [FromBody] UpdateQuotaPaidByMeDto dto)
+        {
+            var userId = GetCurrentUserId();
+            if (userId is null) return Unauthorized();
+
+            await _service.SetQuotaPaidByMeAsync(id, participantId, userId.Value, dto.QuotaPaidByMe);
+            return NoContent();
+        }
+
         [HttpGet("{id}/payments")]
         public async Task<IActionResult> GetPayments(string id, [FromQuery] int month, [FromQuery] int year)
         {
