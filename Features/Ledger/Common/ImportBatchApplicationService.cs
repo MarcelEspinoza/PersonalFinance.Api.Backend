@@ -42,7 +42,8 @@ namespace PersonalFinance.Api.Features.Ledger.Common
         DateOnly DueDate,
         decimal ForecastAmount,
         Guid? EntryId,
-        Guid? RuleId);
+        Guid? RuleId,
+        Guid ConceptId);
 
     public sealed class ImportBatchApplicationService : IImportBatchApplicationService
     {
@@ -55,8 +56,11 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             DateOnly DueDate,
             decimal ForecastAmount,
             LedgerEntry? Entry,
-            RecurringRule? Rule)
+            RecurringRule? Rule,
+            bool OtherConcept = false)
         {
+            public int Rank => OtherConcept ? 1 : 0;
+
             public string Key => Entry is not null
                 ? $"entry:{Entry.Id}"
                 : $"rule:{Rule!.Id}:{DueDate.Year:D4}-{DueDate.Month:D2}";
@@ -570,7 +574,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                     forecastEntry.ActualAmount = amount;
                     forecastEntry.ValueDate = SettledOn(row);
                     forecastEntry.AccountId = accountId;
-                    forecastEntry.IsTransfer = concept.Kind == ConceptKind.Transfer;
+                    forecastEntry.IsTransfer = concepts[match.ConceptId].Kind == ConceptKind.Transfer;
                     forecastEntry.ImportRowId = row.Id;
                     forecastEntry.Fingerprint = row.Fingerprint;
                     forecastEntry.Description = row.RawDescription;
@@ -798,7 +802,8 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                     match.DueDate,
                     match.ForecastAmount,
                     match.Entry?.Id,
-                    match.Rule?.Id))
+                    match.Rule?.Id,
+                    match.ConceptId))
                 .ToList();
         }
 
@@ -921,6 +926,29 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                         entry.DueDate >= firstMonth &&
                         entry.DueDate < afterLastMonth)
                     .ToListAsync(ct);
+            var otherConceptEntries = await _db.LedgerEntries
+                .Include(entry => entry.Concept)
+                .Include(entry => entry.Period)
+                .Where(entry =>
+                    entry.UserId == userId &&
+                    entry.AccountId == accountId &&
+                    entry.DueDate >= firstDate &&
+                    entry.DueDate <= lastDate)
+                .Where(ImportPlannedLinks.IsOpenExpression)
+                .ToListAsync(ct);
+            otherConceptEntries = otherConceptEntries
+                .Where(entry =>
+                    entry.CashForecastAmount > 0m &&
+                    entry.Period?.Status != PeriodStatus.Closed &&
+                    entry.Concept?.IsActive == true &&
+                    entry.Concept.Kind != ConceptKind.Transfer &&
+                    !excludedEntryIds.Contains(entry.Id))
+                .ToList();
+            var transferConceptIds = (await _db.Concepts
+                    .Where(concept => conceptIds.Contains(concept.Id) && concept.Kind == ConceptKind.Transfer)
+                    .Select(concept => concept.Id)
+                    .ToListAsync(ct))
+                .ToHashSet();
             var options = new List<ForecastMatch>();
 
             foreach (var row in candidates)
@@ -994,6 +1022,20 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                         }
                     }
                 }
+
+                if (transferConceptIds.Contains(conceptId) || options.Any(option => option.Row.Id == row.Id)) continue;
+                var hasCents = amount != decimal.Truncate(amount);
+                options.AddRange(otherConceptEntries
+                    .Where(entry =>
+                        entry.ConceptId != conceptId &&
+                        entry.Direction == direction &&
+                        amount == entry.CashForecastAmount &&
+                        Math.Abs(entry.DueDate.DayNumber - row.ValueDate.DayNumber) <= ForecastMatchWindowDays &&
+                        InAllowedMonth(entry.DueDate) &&
+                        (hasCents || ImportPendingRelevance.HasIdentifier(row.RawDescription,
+                            $"{entry.Description} {entry.Concept?.Name}")))
+                    .Select(entry => new ForecastMatch(
+                        row, entry.ConceptId, direction, entry.DueDate, entry.CashForecastAmount, entry, null, OtherConcept: true)));
             }
 
             // Reparto uno a uno: gana la pareja con el importe más parecido y, si empatan,
@@ -1004,19 +1046,20 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             var ambiguousRows = options.GroupBy(option => option.Row.Id)
                 .Where(group =>
                 {
-                    var best = group.OrderBy(option => option.AmountGap).ThenBy(option => option.DayGap).First();
-                    return group.Count(option => option.AmountGap == best.AmountGap && option.DayGap == best.DayGap) > 1;
+                    var best = group.OrderBy(option => option.Rank).ThenBy(option => option.AmountGap).ThenBy(option => option.DayGap).First();
+                    return group.Count(option => option.Rank == best.Rank && option.AmountGap == best.AmountGap && option.DayGap == best.DayGap) > 1;
                 })
                 .Select(group => group.Key).ToHashSet();
             var ambiguousForecasts = options.GroupBy(option => option.Key)
                 .Where(group =>
                 {
-                    var best = group.OrderBy(option => option.AmountGap).ThenBy(option => option.DayGap).First();
-                    return group.Count(option => option.AmountGap == best.AmountGap && option.DayGap == best.DayGap) > 1;
+                    var best = group.OrderBy(option => option.Rank).ThenBy(option => option.AmountGap).ThenBy(option => option.DayGap).First();
+                    return group.Count(option => option.Rank == best.Rank && option.AmountGap == best.AmountGap && option.DayGap == best.DayGap) > 1;
                 })
                 .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
             foreach (var option in options
-                         .OrderBy(option => option.AmountGap)
+                         .OrderBy(option => option.Rank)
+                         .ThenBy(option => option.AmountGap)
                          .ThenBy(option => option.DayGap)
                          .ThenBy(option => option.DueDate)
                          .ThenBy(option => option.Row.RowNumber)

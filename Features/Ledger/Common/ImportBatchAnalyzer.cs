@@ -512,6 +512,15 @@ namespace PersonalFinance.Api.Features.Ledger.Common
 
                 if (previews.TryGetValue(row.Id, out var match))
                 {
+                    if (match.ConceptId != conceptId && concepts.TryGetValue(match.ConceptId, out var plannedConcept))
+                    {
+                        findings.Add(Finding(
+                            SeverityInfo,
+                            "Se vincula con un previsto",
+                            $"{label}: coincide con «{plannedConcept.Name}» previsto el {Day(match.DueDate)} por " +
+                            $"{Money(match.ForecastAmount)}. Se apuntará como «{plannedConcept.Name}» y no como «{concept.Name}».",
+                            row));
+                    }
                     if (match.DueDate >= monthStart.AddMonths(1))
                     {
                         findings.Add(Finding(
