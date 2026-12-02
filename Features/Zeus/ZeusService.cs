@@ -164,7 +164,7 @@ namespace PersonalFinance.Api.Features.Zeus
 
         public Task<ZeusSummaryDto> SaveCareAsync(
             Guid userId, Guid? id, SaveZeusCareStayDto dto, CancellationToken ct) =>
-            MutateAsync(userId, state =>
+            MutateAsync(userId, async state =>
             {
                 ValidateDate(dto.Date, allowFuture: true);
                 if (dto.Provider is not ("daycare" or "alessia")
@@ -197,8 +197,20 @@ namespace PersonalFinance.Api.Features.Zeus
                 {
                     stay = state.CareStays.FirstOrDefault(stay => stay.Id == id)
                         ?? throw new NotFoundException("No encuentro esa estancia.");
-                    if (stay.LedgerEntryId.HasValue)
-                        throw new BusinessRuleException("Desvincula primero el pago o la previsión para corregir este registro. Una previsión se ajustará; un pago real se conservará.");
+                    if (stay.LedgerEntry is { Status: EntryStatus.Paid })
+                        throw new BusinessRuleException("Este registro ya está pagado. Desvincula primero el pago para corregirlo; el pago real se conservará.");
+                    if (stay.LedgerEntry is { Status: EntryStatus.Planned or EntryStatus.Pending } linked)
+                    {
+                        if (dto.Provider != stay.Provider)
+                            throw new BusinessRuleException("No puedes cambiar el cuidador de un registro con previsión. Desvincúlala primero.");
+                        await LedgerGuards.LoadEditableEntryAsync(db, linked.UserId, linked.Id, ct, allowZeusCareForecast: true);
+                        if (linked.ImportRowId.HasValue || linked.RecurringRuleId.HasValue)
+                            throw new BusinessRuleException("Esta previsión no es exclusiva de los cuidados de Zeus. Desvincúlala antes de corregir el registro.");
+                        linked.ForecastAmount = state.CareStays
+                            .Where(other => other.LedgerEntryId == linked.Id && other.Id != stay.Id)
+                            .Sum(other => other.Amount) + dto.Amount;
+                        linked.UpdatedAt = clock.UtcNow;
+                    }
                 }
                 else
                 {
@@ -216,7 +228,6 @@ namespace PersonalFinance.Api.Features.Zeus
                 stay.Nights = dto.Nights;
                 stay.Amount = dto.Amount;
                 stay.Note = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim();
-                return Task.CompletedTask;
             }, ct);
 
         public Task<ZeusSummaryDto> RemoveCareAsync(Guid userId, Guid id, CancellationToken ct) =>
