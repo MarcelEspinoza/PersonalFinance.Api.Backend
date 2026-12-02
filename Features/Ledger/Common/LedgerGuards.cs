@@ -37,9 +37,10 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                     "Este ingreso es la nómina que inicia un mes financiero. Quita primero la marca de nómina para modificarlo.");
 
             if (await db.ZeusHourPasses.AnyAsync(pass =>
-                pass.UserId == userId && pass.LedgerEntryId == entryId, ct))
+                pass.UserId == userId && pass.LedgerEntryId == entryId, ct)
+                && !(allowZeusCareForecast && entry.Status is EntryStatus.Planned or EntryStatus.Pending))
                 throw new BusinessRuleException(
-                    "Este gasto está vinculado a un bono de Zeus. Retira primero el bono sin consumir en «Zeus» para modificar el gasto.");
+                    "Este gasto está vinculado a un bono de Zeus. Puedes confirmar su previsión; para otros cambios, retira primero el bono sin consumir en «Zeus».");
 
             if (await db.ZeusCareStays.AnyAsync(stay =>
                 stay.UserId == userId && stay.LedgerEntryId == entryId, ct)

@@ -164,6 +164,11 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 return new(false, 0, batchId,
                     "Una previsión está vinculada a cuidados de Zeus. No la reduzcas como un previsto genérico: deja que se empareje con el pago o importa el Bizum y vincúlalo desde «Zeus».",
                     Conflict: true);
+            if (await _db.ZeusHourPasses.AnyAsync(pass =>
+                pass.UserId == userId && legacyDeductedEntryIds.Contains(pass.LedgerEntryId), ct))
+                return new(false, 0, batchId,
+                    "Una previsión compra un bono de Zeus. No la reduzcas como un previsto genérico: deja que se empareje con el pago o confírmala desde «Zeus».",
+                    Conflict: true);
             var explicitEntryIds = deductedRows.SelectMany(row => row.PlannedAllocations)
                 .Select(link => link.PlannedEntryId).ToHashSet();
             foreach (var id in explicitEntryIds)

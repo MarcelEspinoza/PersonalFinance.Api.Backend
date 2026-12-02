@@ -12,6 +12,7 @@ namespace PersonalFinance.Api.Features.Zeus
 
         public Guid? LedgerEntryId { get; set; }
         public ZeusPurchaseExpenseDto? NewExpense { get; set; }
+        public ZeusPurchaseExpenseDto? NewForecast { get; set; }
     }
 
     public sealed class ZeusPurchaseExpenseDto

@@ -28,7 +28,7 @@ namespace PersonalFinance.Api.Features.Zeus
         }
 
         public async Task<IReadOnlyList<ZeusExpenseDto>> ExpensesAsync(
-            Guid userId, int year, int month, string? provider, CancellationToken ct)
+            Guid userId, int year, int month, string? provider, CancellationToken ct, bool forecasts = false)
         {
             if (provider is not (null or "daycare" or "alessia"))
                 throw new BusinessRuleException("Elige la guardería o Alessia.");
@@ -36,6 +36,24 @@ namespace PersonalFinance.Api.Features.Zeus
                 throw new BusinessRuleException("Elige un mes válido.");
             var start = new DateOnly(year, month, 1);
             var end = start.AddMonths(1);
+            if (forecasts)
+            {
+                if (provider is not null)
+                    throw new BusinessRuleException("Las previsiones existentes solo se pueden vincular a bonos de horas.");
+                var planned = await db.LedgerEntries.AsNoTracking()
+                    .Include(entry => entry.Concept).Include(entry => entry.Account)
+                    .Where(entry => entry.UserId == userId
+                        && (entry.Status == EntryStatus.Planned || entry.Status == EntryStatus.Pending)
+                        && entry.Direction == EntryDirection.Out && !entry.IsTransfer
+                        && entry.Concept!.Kind == ConceptKind.Expense
+                        && entry.ForecastAmount > 0m && entry.SettlementAllocatedAmount == 0m
+                        && entry.DueDate >= start && entry.DueDate < end
+                        && !db.ZeusHourPasses.Any(pass => pass.LedgerEntryId == entry.Id)
+                        && !db.ZeusCareStays.Any(stay => stay.LedgerEntryId == entry.Id))
+                    .OrderBy(entry => entry.DueDate)
+                    .ToListAsync(ct);
+                return planned.Select(entry => MapExpense(entry)).ToList();
+            }
             var entries = await db.LedgerEntries.AsNoTracking()
                 .Include(entry => entry.Concept).Include(entry => entry.Account)
                 .Where(entry => entry.UserId == userId && entry.Status == EntryStatus.Paid
@@ -68,14 +86,21 @@ namespace PersonalFinance.Api.Features.Zeus
                     throw new BusinessRuleException("El bono ya existe o su identificador no es válido. Actualiza la página.");
                 if (dto.Minutes < 1 || dto.Minutes > 6_000_000)
                     throw new BusinessRuleException("Indica una cantidad válida de horas.");
-                var expense = await ResolveExpenseAsync(userId, dto.LedgerEntryId, dto.NewExpense,
-                    $"Bono de Zeus · {dto.Minutes / 60m:0.##} h", ct);
+                if (dto.NewForecast is not null && (dto.LedgerEntryId.HasValue || dto.NewExpense is not null))
+                    throw new BusinessRuleException("Elige una previsión nueva o un gasto, no ambos.");
+                var linkedStatus = dto.LedgerEntryId is { } linkedId
+                    ? await db.LedgerEntries.Where(entry => entry.Id == linkedId && entry.UserId == userId)
+                        .Select(entry => (EntryStatus?)entry.Status).FirstOrDefaultAsync(ct)
+                    : null;
+                var isForecast = dto.NewForecast is not null || linkedStatus is EntryStatus.Planned or EntryStatus.Pending;
+                var expense = await ResolveExpenseAsync(userId, dto.LedgerEntryId, dto.NewForecast ?? dto.NewExpense,
+                    $"Bono de Zeus · {dto.Minutes / 60m:0.##} h", ct, isForecast);
                 if (state.Passes.Any(pass => pass.LedgerEntryId == expense.Id))
                     throw new BusinessRuleException("Ese gasto ya está vinculado a un bono de Zeus.");
                 if (state.CareStays.Any(stay => stay.LedgerEntryId == expense.Id))
                     throw new BusinessRuleException("Ese gasto ya paga cuidados de Zeus. No se puede usar también para un bono.");
                 var date = expense.ValueDate ?? expense.DueDate;
-                ValidateDate(date);
+                ValidateDate(date, allowFuture: isForecast);
                 var pass = new ZeusHourPass
                 {
                     Id = dto.Id, UserId = userId, Minutes = dto.Minutes,
@@ -250,6 +275,17 @@ namespace PersonalFinance.Api.Features.Zeus
                 }
             }, ct);
 
+        public Task<ZeusSummaryDto> ConfirmPassPaymentAsync(
+            Guid userId, Guid passId, ConfirmLedgerEntryDto dto, CancellationToken ct) =>
+            MutateAsync(userId, async state =>
+            {
+                var pass = state.Passes.FirstOrDefault(pass => pass.Id == passId)
+                    ?? throw new NotFoundException("No encuentro ese bono.");
+                if (pass.LedgerEntry?.Status is not (EntryStatus.Planned or EntryStatus.Pending))
+                    throw new BusinessRuleException("Este bono ya está pagado.");
+                await sender.Send(new ConfirmLedgerEntryCommand(userId, pass.LedgerEntryId, dto), ct);
+            }, ct);
+
         public Task<ZeusSummaryDto> ConfirmCarePaymentAsync(
             Guid userId, Guid entryId, ConfirmLedgerEntryDto dto, CancellationToken ct) =>
             MutateAsync(userId, async state =>
@@ -372,7 +408,7 @@ namespace PersonalFinance.Api.Features.Zeus
                 passes.Sum(pass => (long)pass.Minutes),
                 usages.Sum(usage => (long)usage.Minutes) - plannedMinutes,
                 remaining.Values.Sum(value => (long)value) + plannedMinutes,
-                passDtos.Sum(pass => pass.Expense.Amount),
+                passDtos.Where(pass => pass.Expense.Status == EntryStatus.Paid).Sum(pass => pass.Expense.Amount),
                 passDtos, usages.AsEnumerable().Reverse().ToList(),
                 state.CareStays.OrderByDescending(stay => stay.Date).ThenByDescending(stay => stay.StartTime)
                     .ThenByDescending(stay => stay.CreatedAt)
@@ -428,9 +464,11 @@ namespace PersonalFinance.Api.Features.Zeus
                 || expense.Direction != EntryDirection.Out
                 || expense.IsTransfer || expense.Concept?.Kind != ConceptKind.Expense
                 || (!isForecast && expense.ActualAmount is null or <= 0m)
-                || expense.EffectiveAmount <= 0m || expense.AccountId is null
+                || expense.EffectiveAmount <= 0m || (!isForecast && expense.AccountId is null)
                 || expense.SettlementAllocatedAmount != 0m)
-                throw new BusinessRuleException("Elige un gasto pagado, sin traspasos ni importes compensados.");
+                throw new BusinessRuleException(isForecast
+                    ? "Elige un gasto previsto, sin traspasos ni importes compensados."
+                    : "Elige un gasto pagado, sin traspasos ni importes compensados.");
             ValidateDate(expense.ValueDate ?? expense.DueDate, allowFuture: isForecast);
             return expense;
         }

@@ -21,11 +21,12 @@ namespace PersonalFinance.Api.Controllers
 
         [HttpGet("expenses")]
         public async Task<ActionResult<IReadOnlyList<ZeusExpenseDto>>> Expenses(
-            [FromQuery] int year, [FromQuery] int month, [FromQuery] string? provider, CancellationToken ct)
+            [FromQuery] int year, [FromQuery] int month, [FromQuery] string? provider, CancellationToken ct,
+            [FromQuery] bool forecasts = false)
         {
             var userId = User.GetUserId();
             if (userId is null) return Unauthorized();
-            return Ok(await service.ExpensesAsync(userId.Value, year, month, provider, ct));
+            return Ok(await service.ExpensesAsync(userId.Value, year, month, provider, ct, forecasts));
         }
 
         [HttpPost("passes")]
@@ -42,6 +43,15 @@ namespace PersonalFinance.Api.Controllers
             var userId = User.GetUserId();
             if (userId is null) return Unauthorized();
             return Ok(await service.RemovePassAsync(userId.Value, id, ct));
+        }
+
+        [HttpPost("passes/{id:guid}/confirm")]
+        public async Task<ActionResult<ZeusSummaryDto>> ConfirmPassPayment(
+            Guid id, ConfirmLedgerEntryDto dto, CancellationToken ct)
+        {
+            var userId = User.GetUserId();
+            if (userId is null) return Unauthorized();
+            return Ok(await service.ConfirmPassPaymentAsync(userId.Value, id, dto, ct));
         }
 
         [HttpPost("usage")]
