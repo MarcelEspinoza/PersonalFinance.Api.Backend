@@ -150,7 +150,8 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 if (conceptId is not null && conceptId != plannedById[row.PlannedAllocations.First().PlannedEntryId].ConceptId)
                     return new(false, 0, batchId, "La categoría del movimiento no coincide con la de los previstos del reparto.", Conflict: true);
                 error = await ImportPlannedLinks.CareAllocationErrorAsync(
-                    _db, userId, ImportPlannedLinks.Links(row).ToList(), plannedById, ct);
+                    _db, userId, ImportPlannedLinks.Links(row).ToList(), plannedById, ct,
+                    allowPasses: batch.Rows.Contains(row));
                 if (error is not null) return new(false, 0, batchId, error, Conflict: true);
             }
             var deductedRowIds = deductedRows.Select(row => row.Id).ToHashSet();
@@ -182,6 +183,15 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 .Where(stay => stay.UserId == userId && stay.LedgerEntryId.HasValue &&
                     explicitEntryIds.Contains(stay.LedgerEntryId.Value))
                 .ToListAsync(ct);
+            var allocatedPassEntryIds = (await _db.ZeusHourPasses
+                .Where(pass => pass.UserId == userId && explicitEntryIds.Contains(pass.LedgerEntryId))
+                .Select(pass => pass.LedgerEntryId)
+                .ToListAsync(ct)).ToHashSet();
+            if (deductedRows.Any(row => !batch.Rows.Contains(row) &&
+                ImportPlannedLinks.Links(row).Any(link => allocatedPassEntryIds.Contains(link.PlannedEntryId))))
+                return new(false, 0, batchId,
+                    "Una previsión compra un bono de Zeus y no se puede vincular a una parte de un movimiento dividido.",
+                    Conflict: true);
             foreach (var plannedId in deductedEntryIds)
             {
                 var plannedPeriod = plannedById[plannedId].Period;
@@ -621,6 +631,23 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 else
                 {
                     var period = periods[MonthOf(row)];
+                    var passLinks = isPaid && deductedRowIds.Contains(row.Id)
+                        ? ImportPlannedLinks.Links(row).Where(link => allocatedPassEntryIds.Contains(link.PlannedEntryId)).ToList()
+                        : new List<(Guid PlannedEntryId, decimal Amount)>();
+                    foreach (var passLink in passLinks)
+                    {
+                        var passEntry = plannedById[passLink.PlannedEntryId];
+                        passEntry.Status = EntryStatus.Paid;
+                        passEntry.ActualAmount = passLink.Amount;
+                        passEntry.ValueDate = SettledOn(row);
+                        passEntry.AccountId = accountId;
+                        passEntry.ImportRowId = row.Id;
+                        passEntry.Notes = ImportPlannedLinks.AppendNote(
+                            passEntry.Notes, $"Pagado con el movimiento «{row.RawDescription}».");
+                        passEntry.UpdatedAt = DateTime.UtcNow;
+                        settledForecasts.Add(passEntry);
+                        amount -= passLink.Amount;
+                    }
                     var importedEntry = new LedgerEntry
                     {
                         UserId = userId,
@@ -645,6 +672,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                             ? $"Descontado del previsto «{PlannedName(plannedById[links[0].PlannedEntryId], concepts)}»."
                             : ImportPlannedLinks.AppendNote(null, "Repartido entre " + string.Join("; ", links.Select(link =>
                                 $"«{PlannedName(plannedById[link.PlannedEntryId], concepts)}» ({plannedById[link.PlannedEntryId].DueDate:dd/MM/yyyy}): {ImportPlannedLinks.Money(link.Amount)}")) + ".");
+                        links = links.Except(passLinks).ToList();
                         bookedDeductions.AddRange(links);
                         foreach (var link in links)
                         {

@@ -99,13 +99,22 @@ namespace PersonalFinance.Api.Features.Ledger.Common
 
         public static async Task<string?> CareAllocationErrorAsync(
             IAppDbContext db, Guid userId, IReadOnlyList<(Guid PlannedEntryId, decimal Amount)> allocations,
-            IReadOnlyDictionary<Guid, LedgerEntry> entries, CancellationToken ct)
+            IReadOnlyDictionary<Guid, LedgerEntry> entries, CancellationToken ct, bool allowPasses = false)
         {
             var links = allocations.ToDictionary(link => link.PlannedEntryId, link => link.Amount);
             var ids = links.Keys.ToList();
-            if (await db.ZeusHourPasses.AnyAsync(pass =>
-                pass.UserId == userId && ids.Contains(pass.LedgerEntryId), ct))
-                return "Una previsión compra un bono de Zeus y no se puede repartir como un pago de cuidados.";
+            var passIds = await db.ZeusHourPasses.AsNoTracking()
+                .Where(pass => pass.UserId == userId && ids.Contains(pass.LedgerEntryId))
+                .Select(pass => pass.LedgerEntryId).ToListAsync(ct);
+            if (passIds.Count > 0)
+            {
+                if (!allowPasses)
+                    return "Una previsión compra un bono de Zeus y no se puede repartir como un pago de cuidados.";
+                if (passIds.Count == ids.Count)
+                    return "Para pagar solo un bono de Zeus, empareja el movimiento con su previsión sin repartirlo.";
+                if (passIds.Any(id => entries[id].RecurringRuleId.HasValue || links[id] != entries[id].ForecastAmount))
+                    return "El reparto debe cubrir completamente la previsión del bono de Zeus.";
+            }
             var stays = await db.ZeusCareStays.AsNoTracking()
                 .Where(stay => stay.UserId == userId && stay.LedgerEntryId.HasValue && ids.Contains(stay.LedgerEntryId.Value))
                 .ToListAsync(ct);
