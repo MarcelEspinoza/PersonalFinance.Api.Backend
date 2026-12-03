@@ -310,9 +310,9 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                 .GroupBy(link => link.PlannedEntryId)
                 .ToDictionary(group => group.Key, group => group.Sum(link => link.Amount));
             var invalidAllocations = new HashSet<Guid>();
-            foreach (var row in rows.Where(row => row.PlannedAllocations.Count > 0 && row.Status == ImportRowStatus.Pending)
-                .Select(ImportSplitLinks.PlannedView))
+            foreach (var original in rows.Where(row => row.PlannedAllocations.Count > 0 && row.Status == ImportRowStatus.Pending))
             {
+                var row = ImportSplitLinks.PlannedView(original);
                 var links = ImportPlannedLinks.Links(row).ToList();
                 var error = ImportPlannedLinks.AllocationError(row, links, plannedById);
                 if (error is null)
@@ -324,7 +324,8 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                         plannedById[link.PlannedEntryId].ForecastAmount + ImportPlannedLinks.CoverTolerance))
                         error = "El reparto supera lo pendiente de un previsto. Revisa los importes.";
                     else
-                        error = await ImportPlannedLinks.CareAllocationErrorAsync(db, userId, links, plannedById, ct);
+                        error = await ImportPlannedLinks.CareAllocationErrorAsync(db, userId, links, plannedById, ct,
+                            allowPasses: original.Allocations.Count == 0);
                 }
                 if (error is null) continue;
                 invalidAllocations.Add(row.Id);

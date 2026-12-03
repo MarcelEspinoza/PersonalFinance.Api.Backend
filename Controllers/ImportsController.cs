@@ -1474,7 +1474,8 @@ namespace PersonalFinance.Api.Controllers
                 entry.Notes = ImportPlannedLinks.AppendNote(entry.Notes, $"Aumento desde importación: {increaseReason}");
                 entry.UpdatedAt = DateTime.UtcNow;
             }
-            error = await ImportPlannedLinks.CareAllocationErrorAsync(_db, userId.Value, links, entries, ct);
+            error = await ImportPlannedLinks.CareAllocationErrorAsync(_db, userId.Value, links, entries, ct,
+                allowPasses: !refundPersonId.HasValue && row.Allocations.Count == 0);
             if (error is not null) return BadRequest(new { message = error });
             ClearPlannedRefund(row);
             row.PlannedEntryId = null;
