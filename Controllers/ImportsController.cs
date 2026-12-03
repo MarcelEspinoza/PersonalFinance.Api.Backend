@@ -1139,7 +1139,7 @@ namespace PersonalFinance.Api.Controllers
                 Pasanacos = batch.Status == ImportBatchStatus.Applied
                     ? Array.Empty<PasanacoImportSummary>()
                     : await PasanacoImportQuotas.LoadActiveAsync(_db, userId.Value, ct),
-                Today = DateOnly.FromDateTime(DateTime.UtcNow)
+                Today = ReminderRules.LocalToday(DateTime.UtcNow)
             };
             var result = await _chat.AskAsync(dto.Message, history, rowContexts, concepts, analysis, extra, ct);
 
@@ -1686,7 +1686,7 @@ namespace PersonalFinance.Api.Controllers
                     p.Description)))
                 .ToList();
 
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = ReminderRules.LocalToday(DateTime.UtcNow);
             var from = today.AddDays(-90);
             var to = today.AddDays(31);
             var recent = await _db.LedgerEntries

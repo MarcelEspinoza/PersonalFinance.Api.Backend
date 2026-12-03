@@ -11,6 +11,7 @@ using PersonalFinance.Api.Services.Contracts;
 using PersonalFinance.Domain.Ledger.Entities;
 using PersonalFinance.Domain.Ledger.Enums;
 using System.ComponentModel.DataAnnotations;
+using PersonalFinance.Api.Features.Reminders;
 
 namespace PersonalFinance.Api.Services
 {
@@ -413,7 +414,7 @@ namespace PersonalFinance.Api.Services
             var concept = await LedgerGuards.EnsureConceptBelongsToUserAsync(_context, userId, conceptId, CancellationToken.None);
             await LedgerGuards.EnsureAccountBelongsToUserAsync(_context, userId, accountId, CancellationToken.None);
 
-            var date = cash.Date ?? DateOnly.FromDateTime(DateTime.UtcNow);
+            var date = cash.Date ?? ReminderRules.LocalToday(DateTime.UtcNow);
             var period = await _provisioner.GetOrOpenAsync(userId, date.Year, date.Month, CancellationToken.None);
             if (period.Status == PeriodStatus.Closed)
                 throw new ValidationException($"El mes {period.Month:D2}/{period.Year} está cerrado. Reábrelo para apuntar la cuota.");

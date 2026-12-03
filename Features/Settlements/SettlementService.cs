@@ -804,7 +804,7 @@ namespace PersonalFinance.Api.Features.Settlements
             settlement.SentAt = _clock.UtcNow;
             settlement.ExpectedDate = expectedDate
                 ?? settlement.ExpectedDate
-                ?? SettlementForecast.DefaultSentDate(settlement, DateOnly.FromDateTime(_clock.UtcNow));
+                ?? SettlementForecast.DefaultSentDate(settlement, _clock.Today);
             settlement.UpdatedAt = _clock.UtcNow;
             await _db.SaveChangesAsync(ct);
 
