@@ -9,6 +9,7 @@ using PersonalFinance.Api.Features.Settlements;
 using PersonalFinance.Domain.Ledger.Calculations;
 using PersonalFinance.Domain.Ledger.Entities;
 using PersonalFinance.Domain.Ledger.Enums;
+using PersonalFinance.Api.Features.Reminders;
 
 namespace PersonalFinance.Api.Features.Ledger.Common
 {
@@ -727,7 +728,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
 
             // A covered planned entry is skipped (not paid): the rows already carry the real
             // amounts, so the month counts them once and nothing stays pending.
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = ReminderRules.LocalToday(DateTime.UtcNow);
             foreach (var deduction in bookedDeductions.GroupBy(item => item.PlannedEntryId))
             {
                 var planned = plannedById[deduction.Key];

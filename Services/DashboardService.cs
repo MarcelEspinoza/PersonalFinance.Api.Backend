@@ -8,6 +8,7 @@ using PersonalFinance.Domain.Ledger.Calculations;
 using PersonalFinance.Domain.Ledger.Enums;
 using System.Globalization;
 using System.Security.Claims;
+using PersonalFinance.Api.Features.Reminders;
 
 namespace PersonalFinance.Api.Services
 {
@@ -54,7 +55,7 @@ namespace PersonalFinance.Api.Services
             bool includeVariableReserve = true)
         {
             var userId = CurrentUserId();
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = ReminderRules.LocalToday(DateTime.UtcNow);
             var accounts = await _db.Accounts
                 .AsNoTracking()
                 .Where(account => account.UserId == userId && account.IsActive)

@@ -142,7 +142,7 @@ namespace PersonalFinance.Api.Features.Chat
             }
 
             // The same forecast as the dashboard boxes, «Mes» and the expense plan, with an id per item.
-            var forecastToday = DateOnly.FromDateTime(DateTime.UtcNow);
+            var forecastToday = ReminderRules.LocalToday(DateTime.UtcNow);
             var forecasts = await MonthForecastLoader.LoadAsync(
                 _db, userId, new DateOnly(forecastToday.Year, forecastToday.Month, 1), UpcomingMonthCount, forecastToday, ct);
 

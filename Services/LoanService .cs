@@ -10,6 +10,7 @@ using PersonalFinance.Api.Models.Entities;
 using PersonalFinance.Api.Services.Contracts;
 using PersonalFinance.Api.Features.Settlements;
 using PersonalFinance.Api.Models.Enums;
+using PersonalFinance.Api.Features.Reminders;
 
 namespace PersonalFinance.Api.Services
 {
@@ -48,7 +49,7 @@ namespace PersonalFinance.Api.Services
         public async Task<LoanOverviewDto> GetOverviewAsync(
             Guid userId, int year, int month, CancellationToken ct)
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = ReminderRules.LocalToday(DateTime.UtcNow);
             var loans = await _context.Loans.AsNoTracking()
                 .Where(loan => loan.UserId == userId).ToListAsync(ct);
             var items = await LoanOverviewItems.LoadAsync(_context, userId, loans, today, ct);

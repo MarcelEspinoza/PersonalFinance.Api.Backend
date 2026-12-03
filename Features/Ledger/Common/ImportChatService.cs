@@ -9,6 +9,7 @@ using PersonalFinance.Api.Features.Ledger.Dtos;
 using PersonalFinance.Api.Models.Dtos.Pasanaco;
 using PersonalFinance.Api.Services;
 using PersonalFinance.Domain.Ledger.Enums;
+using PersonalFinance.Api.Features.Reminders;
 
 namespace PersonalFinance.Api.Features.Ledger.Common
 {
@@ -352,7 +353,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                     linkedRowIds = p.LinkedRowIds
                 }),
                 PromptJson);
-            var today = (extra.Today ?? DateOnly.FromDateTime(DateTime.UtcNow))
+            var today = (extra.Today ?? ReminderRules.LocalToday(DateTime.UtcNow))
                 .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             string ObligationsJson(IReadOnlyList<ImportChatObligationContext> items) =>
                 JsonSerializer.Serialize(items.Take(MaxPlannedInPrompt).Select(item => new
@@ -748,7 +749,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             var conceptsById = concepts.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First());
             var groupsById = extra.Groups.GroupBy(g => g.Id).ToDictionary(g => g.Key, g => g.First());
             var plannedById = extra.PlannedEntries.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First());
-            var today = extra.Today ?? DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = extra.Today ?? ReminderRules.LocalToday(DateTime.UtcNow);
             var usedRows = new HashSet<Guid>();
             var linkUsedRows = new HashSet<Guid>();
             var usedKeys = new HashSet<string>(StringComparer.Ordinal);

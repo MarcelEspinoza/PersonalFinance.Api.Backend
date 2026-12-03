@@ -6,6 +6,7 @@ using PersonalFinance.Api.Models.Dtos.Dashboard;
 using PersonalFinance.Api.Services.Contracts;
 using PersonalFinance.Domain.Advice.Entities;
 using PersonalFinance.Domain.Ledger.Enums;
+using PersonalFinance.Api.Features.Reminders;
 
 namespace PersonalFinance.Api.Features.Chat
 {
@@ -121,7 +122,7 @@ namespace PersonalFinance.Api.Features.Chat
 
             var context = JsonSerializer.Serialize(new
             {
-                today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd"),
+                today = ReminderRules.LocalToday(DateTime.UtcNow).ToString("yyyy-MM-dd"),
                 monthAnalysed = $"{result.Year}-{result.Month:00}",
                 months,
                 userFeedback = notes.Select(note => new
@@ -257,7 +258,7 @@ namespace PersonalFinance.Api.Features.Chat
             var projection = await _dashboard.GetFutureProjectionAsync(request.Year, request.Month, ct);
             var context = JsonSerializer.Serialize(new
             {
-                today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd"),
+                today = ReminderRules.LocalToday(DateTime.UtcNow).ToString("yyyy-MM-dd"),
                 month = BuildMonthContext(projection.Outlook),
                 consejo = new { titulo = title, detalle = SensitiveDataMasker.ForPrompt(request.InsightDetail, 2000) },
                 conversacionPrevia = thread
