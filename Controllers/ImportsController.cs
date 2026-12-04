@@ -1930,6 +1930,19 @@ namespace PersonalFinance.Api.Controllers
             var existingMovementsByFinancialKey = existingMovements
                 .GroupBy(row => row.FinancialKey, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
+            var otherAccountName = await FindStatementFromOtherAccountAsync(
+                userId.Value, account.Id, parsed.Movements,
+                existingMovementsByKey.Keys.ToHashSet(StringComparer.Ordinal), ct);
+            if (otherAccountName is not null)
+            {
+                return Conflict(new
+                {
+                    message = $"Este extracto parece de «{otherAccountName}», no de «{account.Name}»: " +
+                              $"sus movimientos ya están importados en «{otherAccountName}» y ninguno en «{account.Name}». " +
+                              "Revisa qué cuenta elegiste y vuelve a subirlo."
+                });
+            }
+
             var matchedImportedRows = new HashSet<Guid>();
             var completedPendingRows = new List<(Guid RowId, DateOnly ValueDate)>();
 
@@ -2123,6 +2136,79 @@ namespace PersonalFinance.Api.Controllers
             {
                 _logger.LogError(ex, "Automatic reminder linking failed for import batch {BatchId}", batch.Id);
             }
+        }
+
+        private async Task<string?> FindStatementFromOtherAccountAsync(
+            Guid userId,
+            Guid accountId,
+            IReadOnlyCollection<RevolutMovement> movements,
+            IReadOnlySet<string> selectedAccountKeys,
+            CancellationToken ct)
+        {
+            var statementKeys = movements
+                .Where(movement => RevolutMovementClassifier.Classify(movement).Disposition != MovementDisposition.Excluded)
+                .Select(movement => CreateMovementKey(
+                    DateOnly.FromDateTime(movement.StartedAt),
+                    movement.Amount,
+                    movement.Fee,
+                    movement.Currency,
+                    RevolutMovementClassifier.Normalize(movement.Description)))
+                .ToHashSet(StringComparer.Ordinal);
+            if (statementKeys.Count == 0 || statementKeys.Overlaps(selectedAccountKeys)) return null;
+
+            var firstDate = movements.Min(movement => DateOnly.FromDateTime(movement.StartedAt));
+            var lastDate = movements.Max(movement => DateOnly.FromDateTime(movement.StartedAt));
+            var otherRows = await (
+                from row in _db.ImportRows.AsNoTracking()
+                join importBatch in _db.ImportBatches.AsNoTracking()
+                    on row.BatchId equals importBatch.Id
+                where row.UserId == userId &&
+                      row.Status == ImportRowStatus.Accepted &&
+                      importBatch.Status != ImportBatchStatus.Discarded &&
+                      importBatch.Source == ImportSource.RevolutCsv &&
+                      importBatch.AccountId != null &&
+                      importBatch.AccountId != accountId &&
+                      row.ValueDate >= firstDate &&
+                      row.ValueDate <= lastDate
+                select new
+                {
+                    AccountId = importBatch.AccountId!.Value,
+                    row.ValueDate,
+                    row.Amount,
+                    row.Fee,
+                    row.Currency,
+                    row.NormalizedDescription,
+                    row.RawDescription
+                })
+                .ToListAsync(ct);
+
+            var bestMatch = otherRows
+                .Select(row =>
+                {
+                    var (amount, fee) = RevolutCsvParser.MoveFeeRefundToAmount(row.Amount, row.Fee);
+                    return new
+                    {
+                        row.AccountId,
+                        Key = CreateMovementKey(
+                            row.ValueDate,
+                            amount,
+                            fee,
+                            row.Currency,
+                            row.NormalizedDescription ?? RevolutMovementClassifier.Normalize(row.RawDescription))
+                    };
+                })
+                .Where(row => statementKeys.Contains(row.Key))
+                .GroupBy(row => row.AccountId)
+                .Select(group => new { AccountId = group.Key, Matches = group.Select(row => row.Key).Distinct().Count() })
+                .OrderByDescending(match => match.Matches)
+                .FirstOrDefault();
+            if (bestMatch is null || bestMatch.Matches < Math.Min(2, statementKeys.Count)) return null;
+
+            return await _db.Accounts
+                .AsNoTracking()
+                .Where(item => item.Id == bestMatch.AccountId && item.UserId == userId)
+                .Select(item => item.Name)
+                .FirstOrDefaultAsync(ct);
         }
 
         private async Task<ImportFindingDto?> CheckBalanceSafelyAsync(
