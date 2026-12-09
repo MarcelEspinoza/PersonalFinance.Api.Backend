@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PersonalFinance.Api.Extensions;
 using PersonalFinance.Api.Features.Calendar;
+using PersonalFinance.Api.Features.Contracts;
 
 namespace PersonalFinance.Api.Controllers
 {
@@ -31,7 +32,7 @@ namespace PersonalFinance.Api.Controllers
     [ApiController]
     [Authorize]
     [Route("api/calendar/google")]
-    public sealed class GoogleCalendarController(GoogleCalendarService service) : ControllerBase
+    public sealed class GoogleCalendarController(GoogleCalendarService service, GmailService gmail) : ControllerBase
     {
         [HttpGet]
         public async Task<ActionResult<GoogleCalendarStateDto>> Get(CancellationToken ct)
@@ -65,7 +66,9 @@ namespace PersonalFinance.Api.Controllers
             [FromQuery, StringLength(2048)] string? state,
             [FromQuery, StringLength(8192)] string? code,
             [FromQuery, StringLength(300)] string? error, CancellationToken ct) =>
-            Redirect(await service.CompleteConnectionAsync(state, code, error, ct));
+            Redirect(await gmail.OwnsStateAsync(state, ct)
+                ? await gmail.CompleteConnectionAsync(state!, code, error, ct)
+                : await service.CompleteConnectionAsync(state, code, error, ct));
 
         [HttpPost("retry")]
         public async Task<ActionResult<GoogleCalendarStateDto>> Retry(CancellationToken ct)

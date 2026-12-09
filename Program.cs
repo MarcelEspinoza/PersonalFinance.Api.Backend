@@ -191,6 +191,13 @@ builder.Services.AddHttpClient<PersonalFinance.Api.Features.Calendar.GoogleCalen
 builder.Services.AddScoped<PersonalFinance.Api.Features.Calendar.GoogleCalendarProjection>();
 builder.Services.AddScoped<PersonalFinance.Api.Features.Calendar.GoogleCalendarService>();
 builder.Services.AddHostedService<PersonalFinance.Api.Features.Calendar.GoogleCalendarWorker>();
+builder.Services.AddHttpClient<PersonalFinance.Api.Features.Contracts.GmailClient>(
+    client => client.Timeout = TimeSpan.FromSeconds(60));
+builder.Services.AddScoped<PersonalFinance.Api.Features.Contracts.GmailService>();
+builder.Services.AddScoped<PersonalFinance.Api.Features.Contracts.ContractService>();
+builder.Services.AddHttpClient<PersonalFinance.Api.Features.Contracts.ContractExplainer>(
+    client => client.Timeout = TimeSpan.FromMinutes(3));
+builder.Services.AddHostedService<PersonalFinance.Api.Features.Contracts.ContractsWorker>();
 builder.Services.AddScoped<PersonalFinance.Api.Features.Reminders.ReminderEmailDispatcher>();
 // Reminder emails; turn off with Reminders:EmailJobEnabled=false.
 builder.Services.AddHostedService<PersonalFinance.Api.Features.Reminders.ReminderEmailJob>();
