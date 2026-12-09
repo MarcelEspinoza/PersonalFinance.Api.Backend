@@ -29,6 +29,13 @@ The system SHALL keep the version history of each contract. Each version SHALL h
 - **WHEN** a document with the same content hash as an existing document of the same contract is stored
 - **THEN** the system does not create a new version
 
+### Requirement: Request a contract copy
+The system SHALL let the user request a copy of a contract from the company by opening a pre-filled Gmail draft (subject and body citing the consumer and GDPR access rights) in the connected Gmail account. The system SHALL NOT send the email itself and SHALL NOT require any extra Google permission.
+
+#### Scenario: Open a pre-filled request
+- **WHEN** the user presses "Pedir copia del contrato" on a contract
+- **THEN** Gmail opens a new draft with the request text, and the user adds the recipient and sends it
+
 ### Requirement: Link to ledger
 A contract SHALL optionally link to a ledger concept so the user can see what the contract costs through that concept's recurring rule and next planned charge.
 
