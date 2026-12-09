@@ -32,6 +32,7 @@
 - [x] 5.2 Add the pending-match view
 - [x] 5.3 Add Gmail connection and label settings on the Contracts page
 - [x] 5.4 Add the contract updates notice card to the dashboard
+- [x] 5.5 Add the "Pedir copia del contrato" action that opens a pre-filled Gmail draft
 
 ## 6. Verification
 
