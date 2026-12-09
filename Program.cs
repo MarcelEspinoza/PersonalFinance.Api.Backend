@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -161,21 +161,22 @@ builder.Services.AddAutoMapper(AppDomain.CurrentDomain.GetAssemblies());
 // -------------------------------
 builder.Services.AddScoped<IRoleSeeder, RoleSeeder>();
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddTransient<PersonalFinance.Api.Features.Chat.GeminiMessagesHandler>();
 builder.Services.AddHttpClient<PersonalFinance.Api.Features.Ledger.Common.IImportAiSuggestionService,
-    PersonalFinance.Api.Features.Ledger.Common.ImportAiSuggestionService>();
+    PersonalFinance.Api.Features.Ledger.Common.ImportAiSuggestionService>().AddHttpMessageHandler<PersonalFinance.Api.Features.Chat.GeminiMessagesHandler>();
 builder.Services.AddHttpClient<PersonalFinance.Api.Features.Ledger.Common.IImportChatService,
-    PersonalFinance.Api.Features.Ledger.Common.ImportChatService>();
+    PersonalFinance.Api.Features.Ledger.Common.ImportChatService>().AddHttpMessageHandler<PersonalFinance.Api.Features.Chat.GeminiMessagesHandler>();
 builder.Services.AddScoped<PersonalFinance.Api.Features.Ledger.Common.IImportBatchApplicationService,
     PersonalFinance.Api.Features.Ledger.Common.ImportBatchApplicationService>();
 builder.Services.AddHttpClient<PersonalFinance.Api.Features.Chat.IGlobalChatService,
-    PersonalFinance.Api.Features.Chat.GlobalChatService>();
+    PersonalFinance.Api.Features.Chat.GlobalChatService>().AddHttpMessageHandler<PersonalFinance.Api.Features.Chat.GeminiMessagesHandler>();
 // Write endpoints an admin may ask the assistant to propose; built from ApiExplorer on first use.
 builder.Services.AddSingleton<PersonalFinance.Api.Features.Chat.AdminActionCatalog>();
 builder.Services.AddHttpClient<PersonalFinance.Api.Features.Chat.IMonthAdvisorService,
-    PersonalFinance.Api.Features.Chat.MonthAdvisorService>();
+    PersonalFinance.Api.Features.Chat.MonthAdvisorService>().AddHttpMessageHandler<PersonalFinance.Api.Features.Chat.GeminiMessagesHandler>();
 // "Ahorra en tus servicios": reviews run in the background (AI + web search can take minutes).
 builder.Services.AddHttpClient<PersonalFinance.Api.Features.ServiceSavings.IServiceSavingsService,
-    PersonalFinance.Api.Features.ServiceSavings.ServiceSavingsService>(c => c.Timeout = TimeSpan.FromMinutes(5));
+    PersonalFinance.Api.Features.ServiceSavings.ServiceSavingsService>(c => c.Timeout = TimeSpan.FromMinutes(5)).AddHttpMessageHandler<PersonalFinance.Api.Features.Chat.GeminiMessagesHandler>();
 builder.Services.AddSingleton<PersonalFinance.Api.Features.ServiceSavings.ServiceSavingsQueue>();
 builder.Services.AddHostedService<PersonalFinance.Api.Features.ServiceSavings.ServiceSavingsWorker>();
 builder.Services.AddScoped<PersonalFinance.Api.Features.Settlements.ISettlementService,
@@ -196,7 +197,7 @@ builder.Services.AddHttpClient<PersonalFinance.Api.Features.Contracts.GmailClien
 builder.Services.AddScoped<PersonalFinance.Api.Features.Contracts.GmailService>();
 builder.Services.AddScoped<PersonalFinance.Api.Features.Contracts.ContractService>();
 builder.Services.AddHttpClient<PersonalFinance.Api.Features.Contracts.ContractExplainer>(
-    client => client.Timeout = TimeSpan.FromMinutes(3));
+    client => client.Timeout = TimeSpan.FromMinutes(3)).AddHttpMessageHandler<PersonalFinance.Api.Features.Chat.GeminiMessagesHandler>();
 builder.Services.AddHostedService<PersonalFinance.Api.Features.Contracts.ContractsWorker>();
 builder.Services.AddScoped<PersonalFinance.Api.Features.Reminders.ReminderEmailDispatcher>();
 // Reminder emails; turn off with Reminders:EmailJobEnabled=false.
