@@ -10,6 +10,7 @@ using PersonalFinance.Domain.Ledger.Calculations;
 using PersonalFinance.Domain.Ledger.Entities;
 using PersonalFinance.Domain.Ledger.Enums;
 using PersonalFinance.Api.Features.Reminders;
+using PersonalFinance.Api.Models.Entities;
 
 namespace PersonalFinance.Api.Features.Ledger.Common
 {
@@ -421,6 +422,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             var applied = 0;
             var matchedForecasts = 0;
             var bookedDeductions = new List<(Guid PlannedEntryId, decimal Amount)>();
+            var deductionEntries = new List<(Guid PlannedEntryId, LedgerEntry Entry)>();
             var settlementCandidates = new List<SettlementPaymentCandidate>();
             var pasanacoRows = new List<ImportRow>();
             var settledForecasts = new List<LedgerEntry>();
@@ -508,6 +510,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                             {
                                 allocationEntry.Notes = $"Descontado del previsto «{PlannedName(plannedById[plannedId], concepts)}».";
                                 bookedDeductions.Add((plannedId, allocation.Amount));
+                                deductionEntries.Add((plannedId, allocationEntry));
                                 foreach (var stay in allocatedCareStays.Where(stay => stay.LedgerEntryId == plannedId))
                                 {
                                     stay.LedgerEntryId = allocationEntry.Id;
@@ -520,6 +523,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                                 allocationEntry.Notes = ImportPlannedLinks.AppendNote(null, "Repartido entre " + string.Join("; ", links.Select(link =>
                                     $"«{PlannedName(plannedById[link.PlannedEntryId], concepts)}» ({plannedById[link.PlannedEntryId].DueDate:dd/MM/yyyy}): {ImportPlannedLinks.Money(link.Amount)}")) + ".");
                                 bookedDeductions.AddRange(links);
+                                deductionEntries.AddRange(links.Select(link => (link.PlannedEntryId, allocationEntry)));
                                 foreach (var stay in allocatedCareStays.Where(stay => links.Any(link => link.PlannedEntryId == stay.LedgerEntryId)))
                                 {
                                     stay.LedgerEntryId = allocationEntry.Id;
@@ -675,6 +679,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
                                 $"«{PlannedName(plannedById[link.PlannedEntryId], concepts)}» ({plannedById[link.PlannedEntryId].DueDate:dd/MM/yyyy}): {ImportPlannedLinks.Money(link.Amount)}")) + ".");
                         links = links.Except(passLinks).ToList();
                         bookedDeductions.AddRange(links);
+                        deductionEntries.AddRange(links.Select(link => (link.PlannedEntryId, importedEntry)));
                         foreach (var link in links)
                         {
                             foreach (var stay in allocatedCareStays.Where(stay => stay.LedgerEntryId == link.PlannedEntryId))
@@ -755,6 +760,8 @@ namespace PersonalFinance.Api.Features.Ledger.Common
 
                 planned.UpdatedAt = DateTime.UtcNow;
             }
+
+            await CarryTripLinksAsync(deductionEntries, plannedById, ct);
 
             await PasanacoImportQuotas.MarkQuotasPaidByMeAsync(_db, userId, settledForecasts, ct);
 
@@ -876,6 +883,35 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             concepts.TryGetValue(planned.ConceptId, out var concept)
                 ? concept.Name
                 : string.IsNullOrWhiteSpace(planned.Description) ? "previsto" : planned.Description.Trim();
+
+        /// <summary>
+        /// Un movimiento descontado de un previsto de un viaje pasa a ese viaje, y el
+        /// previsto que queda cubierto del todo sale del viaje.
+        /// </summary>
+        private async Task CarryTripLinksAsync(
+            IReadOnlyCollection<(Guid PlannedEntryId, LedgerEntry Entry)> deductions,
+            IReadOnlyDictionary<Guid, LedgerEntry> plannedById,
+            CancellationToken ct)
+        {
+            if (deductions.Count == 0) return;
+
+            var plannedIds = deductions.Select(item => item.PlannedEntryId).Distinct().ToList();
+            var tripLinks = await _db.TripEntries
+                .Where(link => plannedIds.Contains(link.LedgerEntryId))
+                .ToListAsync(ct);
+            if (tripLinks.Count == 0) return;
+
+            var tripByPlanned = tripLinks.ToDictionary(link => link.LedgerEntryId, link => link.TripId);
+            var linkedEntryIds = new HashSet<Guid>();
+            foreach (var (plannedId, entry) in deductions)
+            {
+                if (!tripByPlanned.TryGetValue(plannedId, out var tripId) || !linkedEntryIds.Add(entry.Id)) continue;
+                _db.TripEntries.Add(new TripEntry { LedgerEntryId = entry.Id, TripId = tripId, CreatedAt = DateTime.UtcNow });
+            }
+
+            _db.TripEntries.RemoveRange(tripLinks.Where(link =>
+                plannedById.TryGetValue(link.LedgerEntryId, out var planned) && planned.Status == EntryStatus.Skipped));
+        }
 
         /// <summary>
         /// Un traspaso hacia una cuenta sin extracto propio (la hucha) también
