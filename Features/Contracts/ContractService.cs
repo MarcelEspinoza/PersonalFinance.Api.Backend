@@ -38,7 +38,8 @@ namespace PersonalFinance.Api.Features.Contracts
         ContractBillingDto? Billing, IReadOnlyList<ContractVersionDto> Versions);
 
     public sealed record ContractNoticeDto(
-        Guid VersionId, Guid ContractId, string Company, string Severity, string? Summary, string MoneyImpact,
+        Guid VersionId, Guid ContractId, string Company, string Status, string? Subject, string Severity, string? Summary,
+        string MoneyImpact,
         decimal? ImpactAmount, string? ActionDescription, DateOnly? ActionDeadline, DateOnly? EffectiveDate,
         DateTime ReceivedAt);
 
@@ -52,6 +53,7 @@ namespace PersonalFinance.Api.Features.Contracts
     {
         private static readonly string[] Frequencies = ["monthly", "yearly", "other"];
         private static readonly string[] Renewals = ["automatic", "manual"];
+        private static readonly TimeSpan ExplanationLease = TimeSpan.FromMinutes(10);
 
         public async Task<IReadOnlyList<ContractSummaryDto>> ListAsync(Guid userId, CancellationToken ct)
         {
@@ -62,7 +64,8 @@ namespace PersonalFinance.Api.Features.Contracts
                     item.Id, item.Company, item.Service, item.IsActive, item.Price, item.BillingFrequency,
                     item.CommitmentEndDate, item.ConceptId,
                     VersionCount = item.Versions.Count,
-                    UnreadCount = item.Versions.Count(version => version.Status == ContractVersionStatus.Explained && version.ReadAt == null),
+                    UnreadCount = item.Versions.Count(version => (version.Status == ContractVersionStatus.Explained
+                        || version.Status == ContractVersionStatus.Stored) && version.ReadAt == null),
                     LastUpdateAt = item.Versions.Max(version => (DateTime?)version.ReceivedAt)
                 }).ToListAsync(ct);
             var names = await ConceptNamesAsync(userId, contracts.Select(item => item.ConceptId), ct);
@@ -160,8 +163,7 @@ namespace PersonalFinance.Api.Features.Contracts
                 ReceivedAt = clock.UtcNow,
                 ContentHash = hash,
                 Text = text,
-                Status = ContractVersionStatus.PendingExplanation,
-                RetryAt = clock.UtcNow
+                Status = ContractVersionStatus.Stored
             };
             version.Documents.Add(new ContractDocument
             {
@@ -227,17 +229,18 @@ namespace PersonalFinance.Api.Features.Contracts
             await db.SaveChangesAsync(ct);
         }
 
-        public async Task RetryAsync(Guid userId, Guid versionId, CancellationToken ct)
+        public async Task RequestExplanationAsync(Guid userId, Guid versionId, CancellationToken ct)
         {
             var updated = await db.ContractVersions
                 .Where(item => item.Id == versionId && item.UserId == userId && item.ContractId != null
-                    && item.Status != ContractVersionStatus.PendingMatch)
+                    && (item.Status == ContractVersionStatus.Stored || item.Status == ContractVersionStatus.Failed
+                        || item.Status == ContractVersionStatus.PendingExplanation))
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(item => item.Status, ContractVersionStatus.PendingExplanation)
                     .SetProperty(item => item.Attempts, 0)
-                    .SetProperty(item => item.RetryAt, clock.UtcNow)
+                    .SetProperty(item => item.RetryAt, clock.UtcNow.Add(ExplanationLease))
                     .SetProperty(item => item.LastError, (string?)null), ct);
-            if (updated == 0) throw new NotFoundException("No se encontró el documento del contrato.");
+            if (updated == 0) throw new NotFoundException("No se encontró el documento del contrato o ya está explicado.");
         }
 
         public async Task MarkReadAsync(Guid userId, Guid versionId, CancellationToken ct)
@@ -250,16 +253,18 @@ namespace PersonalFinance.Api.Features.Contracts
         public async Task<IReadOnlyList<ContractNoticeDto>> NoticesAsync(Guid userId, CancellationToken ct)
         {
             var items = await db.ContractVersions.AsNoTracking()
-                .Where(item => item.UserId == userId && item.Status == ContractVersionStatus.Explained
-                    && item.ReadAt == null && item.ContractId != null)
+                .Where(item => item.UserId == userId && item.ReadAt == null && item.ContractId != null
+                    && (item.Status == ContractVersionStatus.Explained || item.Status == ContractVersionStatus.Stored))
                 .Select(item => new
                 {
-                    item.Id, ContractId = item.ContractId!.Value, item.Contract!.Company, item.Summary, item.MoneyImpact,
+                    item.Id, ContractId = item.ContractId!.Value, item.Contract!.Company, item.Status, item.Subject,
+                    item.Summary, item.MoneyImpact,
                     item.ImpactAmount, item.ActionDescription, item.ActionDeadline, item.EffectiveDate, item.ReceivedAt
                 }).ToListAsync(ct);
             return items
-                .Select(item => new ContractNoticeDto(item.Id, item.ContractId, item.Company,
-                    item.MoneyImpact != "none" || item.ActionDeadline is not null ? "money" : "info",
+                .Select(item => new ContractNoticeDto(item.Id, item.ContractId, item.Company, item.Status, item.Subject,
+                    item.Status == ContractVersionStatus.Explained
+                        && (item.MoneyImpact != "none" || item.ActionDeadline is not null) ? "money" : "info",
                     item.Summary, item.MoneyImpact, item.ImpactAmount, item.ActionDescription, item.ActionDeadline,
                     item.EffectiveDate, DateTime.SpecifyKind(item.ReceivedAt, DateTimeKind.Utc)))
                 .OrderBy(item => item.Severity == "money" ? 0 : 1)
@@ -278,9 +283,9 @@ namespace PersonalFinance.Api.Features.Contracts
             }
             version.ContractId = contract.Id;
             version.Contract = contract;
-            version.Status = ContractVersionStatus.PendingExplanation;
+            version.Status = ContractVersionStatus.Stored;
             version.Attempts = 0;
-            version.RetryAt = clock.UtcNow;
+            version.RetryAt = null;
             version.LastError = null;
             var (domain, _) = ContractText.ParseSender(version.Sender);
             if (domain is null) return;

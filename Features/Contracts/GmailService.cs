@@ -318,8 +318,7 @@ namespace PersonalFinance.Api.Features.Contracts
                     ReceivedAt = message.ReceivedAt,
                     ContentHash = hash,
                     Text = fullText,
-                    Status = contractId is null ? ContractVersionStatus.PendingMatch : ContractVersionStatus.PendingExplanation,
-                    RetryAt = clock.UtcNow
+                    Status = contractId is null ? ContractVersionStatus.PendingMatch : ContractVersionStatus.Stored
                 };
                 version.Documents.Add(new ContractDocument
                 {

@@ -241,9 +241,10 @@ namespace PersonalFinance.Api.Features.Contracts
         public async Task<int> SendPendingEmailsAsync(CancellationToken ct)
         {
             var pending = await db.ContractVersions.Include(item => item.Contract)
-                .Where(item => item.Status == ContractVersionStatus.Explained && item.EmailedAt == null
-                    && item.ReadAt == null && item.EmailAttempts < MaxEmailAttempts)
-                .OrderBy(item => item.ExplainedAt).Take(10).ToListAsync(ct);
+                .Where(item => item.Source == "email" && item.EmailedAt == null && item.ReadAt == null
+                    && item.EmailAttempts < MaxEmailAttempts
+                    && (item.Status == ContractVersionStatus.Stored || item.Status == ContractVersionStatus.PendingMatch))
+                .OrderBy(item => item.ReceivedAt).Take(10).ToListAsync(ct);
             if (pending.Count == 0) return 0;
             var userIds = pending.Select(item => item.UserId).Distinct().ToList();
             var recipients = await db.Set<ApplicationUser>().AsNoTracking()
@@ -260,10 +261,12 @@ namespace PersonalFinance.Api.Features.Contracts
                     version.EmailAttempts = MaxEmailAttempts;
                     continue;
                 }
-                var subject = $"Cambios en tu contrato de {version.Contract!.Company}";
-                var html = EmailTemplates.ContractUpdateTemplate(recipient.FullName, version.Contract.Company,
-                    version.Summary ?? string.Empty, Changes(version.ChangesJson), version.MoneyImpact, version.ImpactAmount,
-                    version.ActionDescription, version.ActionDeadline, version.EffectiveDate, url);
+                var company = version.Contract?.Company ?? version.SuggestedCompany ?? "una empresa";
+                var subject = version.Contract is null
+                    ? "Nuevo correo sin asignar en tus contratos"
+                    : $"Nuevo documento en tu contrato de {company}";
+                var html = EmailTemplates.ContractDocumentTemplate(recipient.FullName, company, version.Subject,
+                    version.Contract is null, url);
                 if (await email.TrySendEmailAsync(recipient.Email!, subject, html))
                 {
                     version.EmailedAt = clock.UtcNow;
