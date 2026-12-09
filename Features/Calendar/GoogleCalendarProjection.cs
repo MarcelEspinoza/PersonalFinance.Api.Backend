@@ -36,8 +36,8 @@ namespace PersonalFinance.Api.Features.Calendar
                 if (stay.Provider == "daycare" && stay.Kind == "night")
                 {
                     desired[key] = Event(userId, key, "Zeus · Guardería · Noches", stay.Date,
-                        new TimeOnly(21, 0), new TimeOnly(9, 0), null, connection.ZeusColorId,
-                        stay.Date.AddDays(stay.Nights));
+                        stay.StartTime ?? new TimeOnly(21, 0), stay.EndTime ?? new TimeOnly(9, 0), stay.Note,
+                        connection.ZeusColorId, stay.Date.AddDays(stay.Nights));
                 }
                 else if (stay.Provider == "alessia" && stay.Kind == "night")
                 {
