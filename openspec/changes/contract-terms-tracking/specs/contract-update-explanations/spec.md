@@ -1,18 +1,22 @@
 ## ADDED Requirements
 
-### Requirement: On-demand explanation
-New contract versions SHALL be stored without calling the AI. The system SHALL explain a version only when the user asks for it, so AI cost is incurred only for the documents the user wants explained.
+### Requirement: Automatic explanation
+The system SHALL explain every contract version automatically: an uploaded document in the same upload request, and a labelled email as soon as it is stored for a contract or assigned to one. The user SHALL be able to ask again with "Explícamelo" for a version that failed or was never explained.
 
-#### Scenario: New document arrives
-- **WHEN** a labelled email or an uploaded document is stored for a contract
-- **THEN** the version is shown as stored and not explained, with an "Explícamelo" action, and no AI call is made
+#### Scenario: Contract uploaded
+- **WHEN** the user uploads a contract document
+- **THEN** the upload returns with the explanation and fills the empty key conditions of the contract
 
-#### Scenario: User asks for an explanation
-- **WHEN** the user presses "Explícamelo" on a stored or failed version
+#### Scenario: Labelled email arrives
+- **WHEN** a labelled email is stored for a contract
+- **THEN** the system explains it in the background without any user action
+
+#### Scenario: User asks again
+- **WHEN** the user presses "Explícamelo" on a failed or unexplained version
 - **THEN** the system explains it immediately and shows the result
 
 ### Requirement: Plain-language explanation
-For each contract version the user asks to explain, the system SHALL generate, in Spanish, a short summary of what the document is, the list of changes against the previous version, the effective date, the money impact (none / increase / decrease / unknown, with amount when stated) and the action available with its deadline.
+For each contract version, the system SHALL generate, in Spanish, a short summary of what the document is, the list of changes against the previous version, the effective date, the money impact (none / increase / decrease / unknown, with amount when stated) and the action available with its deadline.
 
 #### Scenario: Price increase
 - **WHEN** a version states the monthly price rises from 35 € to 38 € on 2027-02-01
@@ -34,7 +38,7 @@ The system SHALL only keep dates and amounts that appear literally in the docume
 - **THEN** the version is kept with status "pending explanation" and retried automatically a limited number of times
 
 ### Requirement: Dashboard notice
-The dashboard SHALL show unread contract updates, both new unexplained documents and explained updates, ordered by money impact first and then by deadline, until the user marks them as read. Unexplained documents SHALL offer the "Explícamelo" action.
+The dashboard SHALL show unread contract updates, ordered by money impact first and then by deadline, until the user marks them as read. Unexplained documents SHALL offer the "Explícamelo" action.
 
 #### Scenario: Unread update
 - **WHEN** an explained update is unread
@@ -51,9 +55,13 @@ When an explanation has an action deadline, the system SHALL create one reminder
 - **WHEN** an update allows free cancellation until 2027-01-31
 - **THEN** a reminder exists for 2027-01-31 and is not duplicated on reprocessing
 
-### Requirement: Email notice
-The system SHALL send the user one email when a new labelled email document is stored or needs assignment, with a link to the Contracts page. The email SHALL NOT include an AI explanation.
+### Requirement: Email summary
+The system SHALL send the user one email per new labelled email document, with a link to the Contracts page. When the document was explained, the email SHALL include the summary and the available action with its deadline; when it needs assignment, the email SHALL ask the user to assign it.
 
-#### Scenario: Notice sent once
-- **WHEN** a new labelled email is stored for a contract
-- **THEN** one email tells the user a new document arrived and can be explained in the app
+#### Scenario: Summary sent once
+- **WHEN** a labelled email for a contract is explained
+- **THEN** one email with the summary and the action is sent for that document
+
+#### Scenario: Unassigned email
+- **WHEN** a labelled email cannot be matched to a contract
+- **THEN** one email asks the user to assign it in the app

@@ -22,8 +22,8 @@
 - [x] 4.1 Add the `Contracts` Anthropic task route and the strict JSON explanation prompt
 - [x] 4.2 Validate output (literal dates/amounts), persist explanation, retry pending ones
 - [x] 4.3 Create the deadline reminder once per explanation
-- [x] 4.4 Send one email notice per new labelled email document
-- [x] 4.6 Store new versions without AI and explain them only on demand (`explain` endpoint, "Explícamelo" action)
+- [x] 4.4 Send one email per new labelled email document, with the summary once explained
+- [x] 4.6 Explain uploads in the upload request and emails in the background, with an `explain` endpoint to retry
 - [x] 4.5 Add the dashboard notices endpoint and mark-as-read
 
 ## 5. Frontend

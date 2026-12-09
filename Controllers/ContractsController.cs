@@ -61,8 +61,9 @@ namespace PersonalFinance.Api.Controllers
                 return BadRequest(new { message = "El archivo no puede pasar de 5 MB." });
             using var stream = new MemoryStream();
             await file.CopyToAsync(stream, ct);
-            await contracts.UploadAsync(userId, id,
+            var versionId = await contracts.UploadAsync(userId, id,
                 new ContractFile(file.FileName, file.ContentType ?? string.Empty, stream.ToArray()), ct);
+            await explainer.ExplainAsync(versionId, ct);
             return Ok(await contracts.GetAsync(userId, id, ct));
         }
 

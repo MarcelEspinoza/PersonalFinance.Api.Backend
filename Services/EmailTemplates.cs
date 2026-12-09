@@ -167,13 +167,25 @@
             string company,
             string? documentSubject,
             bool needsAssignment,
+            string? summary,
+            string? actionDescription,
+            DateOnly? actionDeadline,
             string? contractsUrl)
         {
             static string Encode(string? value) => System.Net.WebUtility.HtmlEncode(value ?? string.Empty);
             var name = Encode(string.IsNullOrWhiteSpace(fullName) ? "usuario" : fullName);
             var intro = needsAssignment
-                ? $"Llegó un correo de <strong>{Encode(company)}</strong> a tu etiqueta de contratos, pero no sabemos a qué contrato pertenece. Entra a la app para asignarlo."
-                : $"Llegó un documento nuevo de <strong>{Encode(company)}</strong> sobre tu contrato. Ya está guardado; si quieres que la IA te explique qué cambia, entra y pulsa <strong>Explícamelo</strong>.";
+                ? $"Llegó un correo de <strong>{Encode(company)}</strong> a tu etiqueta de contratos, pero no sabemos a qué contrato pertenece. Entra a la app para asignarlo y la IA te lo explicará."
+                : string.IsNullOrWhiteSpace(summary)
+                    ? $"Llegó un documento nuevo de <strong>{Encode(company)}</strong> sobre tu contrato. Ya está guardado, pero la IA no pudo explicarlo; entra y pulsa <strong>Explícamelo</strong> para intentarlo de nuevo."
+                    : $"Llegó un documento nuevo de <strong>{Encode(company)}</strong> sobre tu contrato. En pocas palabras:";
+            var summaryBlock = needsAssignment || string.IsNullOrWhiteSpace(summary) ? string.Empty
+                : $@"<p style=""color:#253047; font-size:15px; line-height:1.5; margin:0 0 16px; padding:12px 14px; background:#f4f6f8; border-radius:8px;"">{Encode(summary)}</p>";
+            var deadline = actionDeadline is { } date
+                ? $" Fecha límite: <strong>{date.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}</strong>."
+                : string.Empty;
+            var actionBlock = needsAssignment || string.IsNullOrWhiteSpace(actionDescription) ? string.Empty
+                : $@"<p style=""color:#425466; font-size:15px; line-height:1.5; margin:0 0 16px;""><strong>Qué puedes hacer:</strong> {Encode(actionDescription)}{deadline}</p>";
             var subjectLine = string.IsNullOrWhiteSpace(documentSubject) ? string.Empty
                 : $@"<p style=""color:#425466; font-size:14px; margin:0 0 16px;"">Asunto: {Encode(documentSubject)}</p>";
             var link = string.IsNullOrWhiteSpace(contractsUrl)
@@ -187,6 +199,8 @@
             return Layout($"Novedades en {Encode(company)}", $@"
               <p style=""font-size:16px; color:#253047; margin:0 0 16px;"">Hola {name},</p>
               <p style=""color:#425466; font-size:15px; line-height:1.5; margin:0 0 16px;"">{intro}</p>
+              {summaryBlock}
+              {actionBlock}
               {subjectLine}
               {link}");
         }
