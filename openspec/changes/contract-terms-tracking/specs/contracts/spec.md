@@ -36,6 +36,10 @@ The system SHALL let the user request a copy of a contract from the company by o
 - **WHEN** the user presses "Pedir copia del contrato" on a contract
 - **THEN** Gmail opens a new draft with the request text, and the user adds the recipient and sends it
 
+#### Scenario: Contract already uploaded
+- **WHEN** the contract has a manually uploaded version
+- **THEN** the "Pedir copia del contrato" action is hidden
+
 ### Requirement: Link to ledger
 A contract SHALL optionally link to a ledger concept so the user can see what the contract costs through that concept's recurring rule and next planned charge.
 
