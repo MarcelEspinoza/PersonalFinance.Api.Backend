@@ -5,7 +5,7 @@ namespace PersonalFinance.Api.Features.Calendar
 {
     public sealed class GoogleCalendarTokenProtector(GoogleCalendarSettings settings)
     {
-        public string Protect(string value, Guid userId)
+        public string Protect(string value, Guid userId, string purpose = "google-calendar")
         {
             var key = settings.EncryptionKey();
             var plaintext = Encoding.UTF8.GetBytes(value);
@@ -15,7 +15,7 @@ namespace PersonalFinance.Api.Features.Calendar
             try
             {
                 using var aes = new AesGcm(key, 16);
-                aes.Encrypt(nonce, plaintext, ciphertext, tag, Purpose(userId));
+                aes.Encrypt(nonce, plaintext, ciphertext, tag, Purpose(userId, purpose));
                 return Convert.ToBase64String([.. nonce, .. tag, .. ciphertext]);
             }
             finally
@@ -25,7 +25,7 @@ namespace PersonalFinance.Api.Features.Calendar
             }
         }
 
-        public string Unprotect(string value, Guid userId)
+        public string Unprotect(string value, Guid userId, string purpose = "google-calendar")
         {
             var key = settings.EncryptionKey();
             byte[]? plaintext = null;
@@ -35,7 +35,7 @@ namespace PersonalFinance.Api.Features.Calendar
                 if (data.Length < 28) throw new CryptographicException("Invalid Google credential.");
                 plaintext = new byte[data.Length - 28];
                 using var aes = new AesGcm(key, 16);
-                aes.Decrypt(data.AsSpan(0, 12), data.AsSpan(28), data.AsSpan(12, 16), plaintext, Purpose(userId));
+                aes.Decrypt(data.AsSpan(0, 12), data.AsSpan(28), data.AsSpan(12, 16), plaintext, Purpose(userId, purpose));
                 return Encoding.UTF8.GetString(plaintext);
             }
             catch (FormatException ex)
@@ -49,6 +49,6 @@ namespace PersonalFinance.Api.Features.Calendar
             }
         }
 
-        private static byte[] Purpose(Guid userId) => Encoding.UTF8.GetBytes("google-calendar:" + userId.ToString("N"));
+        private static byte[] Purpose(Guid userId, string purpose) => Encoding.UTF8.GetBytes(purpose + ":" + userId.ToString("N"));
     }
 }

@@ -36,6 +36,12 @@ namespace PersonalFinance.Api.Data
         public DbSet<GoogleCalendarConnection> GoogleCalendarConnections => Set<GoogleCalendarConnection>();
         public DbSet<GoogleCalendarAuthorization> GoogleCalendarAuthorizations => Set<GoogleCalendarAuthorization>();
         public DbSet<GoogleSyncItem> GoogleSyncItems => Set<GoogleSyncItem>();
+        public DbSet<Contract> Contracts => Set<Contract>();
+        public DbSet<ContractVersion> ContractVersions => Set<ContractVersion>();
+        public DbSet<ContractDocument> ContractDocuments => Set<ContractDocument>();
+        public DbSet<GmailConnection> GmailConnections => Set<GmailConnection>();
+        public DbSet<GmailAuthorization> GmailAuthorizations => Set<GmailAuthorization>();
+        public DbSet<GmailProcessedMessage> GmailProcessedMessages => Set<GmailProcessedMessage>();
 
         // Modelo de dominio nuevo (ledger). Convive con el anterior hasta que
         // se porten controladores y servicios. Se expone vía IAppDbContext
@@ -212,6 +218,7 @@ namespace PersonalFinance.Api.Data
 
             modelBuilder.ApplyLedgerModel();
             modelBuilder.ApplyGoogleCalendar();
+            modelBuilder.ApplyContracts();
             modelBuilder.Entity<ZeusHourPass>(entity =>
             {
                 entity.ToTable("ZeusHourPasses");
