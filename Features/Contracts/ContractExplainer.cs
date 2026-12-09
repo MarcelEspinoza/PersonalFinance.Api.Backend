@@ -46,7 +46,7 @@ namespace PersonalFinance.Api.Features.Contracts
             {
                 var apiKey = AnthropicMessages.ResolveApiKey(configuration, Task);
                 if (string.IsNullOrWhiteSpace(apiKey))
-                    throw new ExplanationException("Falta configurar la IA en el servidor.");
+                    throw new ExplanationException("Falta configurar la IA en el servidor.", retryable: false);
                 var previous = await db.ContractVersions.AsNoTracking()
                     .Where(item => item.ContractId == version.ContractId && item.Id != version.Id
                         && item.Status == ContractVersionStatus.Explained && item.ReceivedAt <= version.ReceivedAt)
@@ -67,7 +67,7 @@ namespace PersonalFinance.Api.Features.Contracts
                 version.Attempts++;
                 version.LastError = Limit(ex is ExplanationException ? ex.Message
                     : "No se pudo obtener la explicación de la IA. Se volverá a intentar.", ContractVersion.ErrorMaxLength);
-                if (version.Attempts >= MaxAttempts)
+                if (version.Attempts >= MaxAttempts || ex is ExplanationException { Retryable: false })
                     version.Status = ContractVersionStatus.Failed;
                 else
                     version.RetryAt = clock.UtcNow.AddMinutes(Math.Min(240, 5 * Math.Pow(3, version.Attempts - 1)));
@@ -138,7 +138,12 @@ namespace PersonalFinance.Api.Features.Contracts
             }), Encoding.UTF8, "application/json");
             using var response = await http.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
+            {
+                var error = await response.Content.ReadAsStringAsync(ct);
+                if (error.Contains("credit balance", StringComparison.OrdinalIgnoreCase))
+                    throw new ExplanationException("La IA no tiene saldo. Cuando recargues créditos, pulsa Reintentar.", retryable: false);
                 throw new ExplanationException($"La IA devolvió HTTP {(int)response.StatusCode}. Se volverá a intentar.");
+            }
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
             if (!AnthropicMessages.TryGetText(document.RootElement, out var raw))
                 throw new ExplanationException("La IA respondió sin contenido. Se volverá a intentar.");
@@ -322,7 +327,10 @@ namespace PersonalFinance.Api.Features.Contracts
         private static string? Limit(string? value, int length) =>
             string.IsNullOrWhiteSpace(value) ? null : value.Length <= length ? value : value[..length];
 
-        private sealed class ExplanationException(string message) : Exception(message);
+        private sealed class ExplanationException(string message, bool retryable = true) : Exception(message)
+        {
+            public bool Retryable { get; } = retryable;
+        }
 
         private sealed class ExplanationResult
         {
