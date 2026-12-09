@@ -7,10 +7,10 @@ Companies regularly email updates to their terms and conditions, and they are ea
 - Add a **Contracts** section: one record per company/service with its current terms version, key conditions (price, commitment period, renewal, cancellation method and notice), stored documents (PDF or email body) and an optional link to the ledger concept it charges to.
 - Connect Gmail with **read-only** access limited to messages carrying a user-chosen label (default `Contratos`); the app never reads other mail.
 - Detect new labelled messages automatically, store the original message, and match it to an existing contract or propose a new one.
-- Use the existing Anthropic integration to explain each update: what the document is, what changed against the previous stored version, effective date, financial impact and the deadline to object or cancel for free.
+- Use the existing Anthropic integration, only when the user asks for it, to explain an update: what the document is, what changed against the previous stored version, effective date, financial impact and the deadline to object or cancel for free.
 - Show pending updates as a dashboard notice with two severities: affects money / informational only.
 - Create a reminder with the objection/cancellation deadline when the update allows one.
-- Send an email summary of each explained update through the existing email sender.
+- Send an email notice when a new labelled document arrives, through the existing email sender.
 - Allow manual upload of a document as a fallback and to register contracts that never arrived by email.
 
 ## Capabilities

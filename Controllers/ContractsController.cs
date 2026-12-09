@@ -17,7 +17,7 @@ namespace PersonalFinance.Api.Controllers
     [ApiController]
     [Authorize]
     [Route("api/contracts")]
-    public sealed class ContractsController(ContractService contracts, GmailService gmail) : ControllerBase
+    public sealed class ContractsController(ContractService contracts, GmailService gmail, ContractExplainer explainer) : ControllerBase
     {
         [HttpGet]
         public async Task<ActionResult<IReadOnlyList<ContractSummaryDto>>> List(CancellationToken ct) =>
@@ -104,11 +104,12 @@ namespace PersonalFinance.Api.Controllers
             return NoContent();
         }
 
-        [HttpPost("versions/{versionId:guid}/retry")]
-        public async Task<IActionResult> Retry(Guid versionId, CancellationToken ct)
+        [HttpPost("versions/{versionId:guid}/explain")]
+        public async Task<IActionResult> Explain(Guid versionId, CancellationToken ct)
         {
             if (User.GetUserId() is not { } userId) return Unauthorized();
-            await contracts.RetryAsync(userId, versionId, ct);
+            await contracts.RequestExplanationAsync(userId, versionId, ct);
+            await explainer.ExplainAsync(versionId, ct);
             return NoContent();
         }
 

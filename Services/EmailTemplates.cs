@@ -162,59 +162,33 @@
               </p>");
         }
 
-        public static string ContractUpdateTemplate(
+        public static string ContractDocumentTemplate(
             string? fullName,
             string company,
-            string summary,
-            IReadOnlyList<PersonalFinance.Api.Features.Contracts.ContractChange> changes,
-            string moneyImpact,
-            decimal? amount,
-            string? actionDescription,
-            DateOnly? actionDeadline,
-            DateOnly? effectiveDate,
+            string? documentSubject,
+            bool needsAssignment,
             string? contractsUrl)
         {
             static string Encode(string? value) => System.Net.WebUtility.HtmlEncode(value ?? string.Empty);
             var name = Encode(string.IsNullOrWhiteSpace(fullName) ? "usuario" : fullName);
-            var items = new System.Text.StringBuilder();
-            foreach (var change in changes.Take(8))
-                items.Append($@"
-                <li style=""margin:0 0 10px;""><strong style=""color:#0f1724;"">{Encode(change.Title)}</strong><br><span style=""color:#425466; font-size:14px;"">{Encode(change.Detail)}</span></li>");
-            var list = items.Length == 0 ? string.Empty
-                : $@"<ul style=""padding-left:20px; margin:0 0 16px; font-size:15px; line-height:1.5;"">{items}
-              </ul>";
-            var money = moneyImpact switch
-            {
-                "increase" => "Te cobrarán más" + (amount is { } up ? $" ({up:0.00} €)" : string.Empty) + ".",
-                "decrease" => "Te cobrarán menos" + (amount is { } down ? $" ({down:0.00} €)" : string.Empty) + ".",
-                "none" => "No cambia lo que pagas.",
-                _ => "No está claro si cambia lo que pagas."
-            };
-            var effective = effectiveDate is { } from
-                ? $" Entra en vigor el {PersonalFinance.Api.Features.Reminders.ReminderRules.FormatDate(from)}."
-                : string.Empty;
-            var action = string.IsNullOrWhiteSpace(actionDescription) ? string.Empty
-                : $@"<p style=""background:#fef3c7; color:#92400e; border-radius:8px; padding:12px 14px; font-size:14px; margin:0 0 16px;"">
-                <strong>Qué puedes hacer:</strong> {Encode(actionDescription)}{(actionDeadline is { } deadline ? $" Fecha límite: {PersonalFinance.Api.Features.Reminders.ReminderRules.FormatDate(deadline)}." : string.Empty)}
-              </p>";
+            var intro = needsAssignment
+                ? $"Llegó un correo de <strong>{Encode(company)}</strong> a tu etiqueta de contratos, pero no sabemos a qué contrato pertenece. Entra a la app para asignarlo."
+                : $"Llegó un documento nuevo de <strong>{Encode(company)}</strong> sobre tu contrato. Ya está guardado; si quieres que la IA te explique qué cambia, entra y pulsa <strong>Explícamelo</strong>.";
+            var subjectLine = string.IsNullOrWhiteSpace(documentSubject) ? string.Empty
+                : $@"<p style=""color:#425466; font-size:14px; margin:0 0 16px;"">Asunto: {Encode(documentSubject)}</p>";
             var link = string.IsNullOrWhiteSpace(contractsUrl)
                 ? string.Empty
                 : $@"<p style=""text-align:center; margin:26px 0 0;"">
                 <a href=""{Encode(contractsUrl)}"" style=""display:inline-block; background:#2563eb; color:white; text-decoration:none; padding:12px 22px; border-radius:8px; font-weight:600;"">
-                  Ver el detalle
+                  Ver mis contratos
                 </a>
               </p>";
 
-            return Layout($"Cambios en {Encode(company)}", $@"
+            return Layout($"Novedades en {Encode(company)}", $@"
               <p style=""font-size:16px; color:#253047; margin:0 0 16px;"">Hola {name},</p>
-              <p style=""color:#425466; font-size:15px; line-height:1.5; margin:0 0 16px;"">{Encode(summary)}</p>
-              {list}
-              <p style=""color:#253047; font-size:15px; margin:0 0 16px;""><strong>{Encode(money)}</strong>{Encode(effective)}</p>
-              {action}
-              {link}
-              <p style=""color:#6b7280; font-size:13px; margin:24px 0 0;"">
-                Este resumen lo genera una IA y puede equivocarse. Revisa el documento original antes de decidir.
-              </p>");
+              <p style=""color:#425466; font-size:15px; line-height:1.5; margin:0 0 16px;"">{intro}</p>
+              {subjectLine}
+              {link}");
         }
 
         private static string Layout(string title, string bodyHtml)

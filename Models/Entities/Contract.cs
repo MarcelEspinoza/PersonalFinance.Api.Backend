@@ -32,6 +32,7 @@ namespace PersonalFinance.Api.Models.Entities
     public static class ContractVersionStatus
     {
         public const string PendingMatch = "pending_match";
+        public const string Stored = "stored";
         public const string PendingExplanation = "pending_explanation";
         public const string Explained = "explained";
         public const string Failed = "failed";
@@ -57,7 +58,7 @@ namespace PersonalFinance.Api.Models.Entities
         public DateTime ReceivedAt { get; set; } = DateTime.UtcNow;
         public string ContentHash { get; set; } = string.Empty;
         public string Text { get; set; } = string.Empty;
-        public string Status { get; set; } = ContractVersionStatus.PendingExplanation;
+        public string Status { get; set; } = ContractVersionStatus.Stored;
         public int Attempts { get; set; }
         public DateTime? RetryAt { get; set; }
         public string? LastError { get; set; }
