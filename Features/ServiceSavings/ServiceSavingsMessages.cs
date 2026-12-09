@@ -6,7 +6,7 @@ namespace PersonalFinance.Api.Features.ServiceSavings
         public const string DefaultError = "El servicio de IA no ha respondido; inténtalo de nuevo en un momento.";
         public const string MissingApiKey = "Falta configurar la clave del proveedor de IA en el servidor.";
         public const string WebSearchDisabled =
-            "La búsqueda web no está activada en la cuenta de Anthropic. Actívala en la consola de Anthropic y vuelve a intentarlo.";
+            "La búsqueda web no está disponible con la IA configurada. El plan gratis de Gemini no la incluye: usa una IA con saldo para esta revisión.";
         public const string InvalidResponse = "La IA no ha devuelto un resultado válido; inténtalo de nuevo en un momento.";
         public const string Interrupted = "La búsqueda se interrumpió antes de terminar. Vuelve a intentarlo.";
         public const string NothingToReview =

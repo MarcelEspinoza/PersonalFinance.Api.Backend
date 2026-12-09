@@ -32,6 +32,7 @@ namespace PersonalFinance.Api.Features.Chat
                         "Poe" => "Claude-Sonnet-4.6",
                         "OpenRouter" when task == "Savings" => "anthropic/claude-sonnet-4.6",
                         "OpenRouter" => "openai/gpt-6.1-sol",
+                        "Gemini" => "gemini-4-hydrogen",
                         _ => DefaultModel
                     };
             if (provider == "Poe" && !model.StartsWith("claude-", StringComparison.OrdinalIgnoreCase))
@@ -56,10 +57,13 @@ namespace PersonalFinance.Api.Features.Chat
             {
                 "Poe" => "https://api.poe.com/v1/messages",
                 "OpenRouter" => "https://openrouter.ai/api/v1/messages",
+                "Gemini" => "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
                 _ => "https://api.anthropic.com/v1/messages"
             };
             var request = new HttpRequestMessage(HttpMethod.Post, url);
-            if (provider == "OpenRouter")
+            if (provider == "Gemini")
+                request.Options.Set(GeminiMessagesHandler.TranslateKey, true);
+            if (provider is "OpenRouter" or "Gemini")
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
             else
                 request.Headers.Add("x-api-key", apiKey);
@@ -95,7 +99,8 @@ namespace PersonalFinance.Api.Features.Chat
                 null or "" or "anthropic" => "Anthropic",
                 "poe" => "Poe",
                 "openrouter" => "OpenRouter",
-                _ => throw new InvalidOperationException("Ai:Provider must be Anthropic, Poe, or OpenRouter.")
+                "gemini" => "Gemini",
+                _ => throw new InvalidOperationException("Ai:Provider must be Anthropic, Poe, OpenRouter, or Gemini.")
             };
         }
 
