@@ -149,6 +149,10 @@ namespace PersonalFinance.Api.Features.Zeus
                 usage.StartTime = dto.StartTime;
                 usage.EndTime = dto.EndTime;
                 usage.Note = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim();
+                var daycareNights = state.CareStays.Where(stay => stay is { Provider: "daycare", Kind: "night" }).ToList();
+                if (TrimToNights(usage, daycareNights))
+                    throw new BusinessRuleException(
+                        "Ese horario ya lo cubre una noche de guardería (24 h desde la hora de entrada). No hace falta apuntarlo.");
                 return Task.CompletedTask;
             }, ct);
 
@@ -184,8 +188,9 @@ namespace PersonalFinance.Api.Features.Zeus
                 }
                 else if (dto.Kind == "night")
                 {
-                    if (dto.Nights < 1 || dto.Nights > 365 || dto.StartTime.HasValue || dto.EndTime.HasValue)
-                        throw new BusinessRuleException("Indica entre 1 y 365 noches, sin mezclar un horario diurno.");
+                    if (dto.Nights < 1 || dto.Nights > 365)
+                        throw new BusinessRuleException("Indica entre 1 y 365 noches.");
+                    ValidateNightTimes(dto.StartTime, dto.EndTime);
                     if (dto.Date.DayNumber + dto.Nights > new DateOnly(9999, 1, 1).DayNumber)
                         throw new BusinessRuleException("La estancia debe terminar antes del año 9999.");
                     ValidateDate(dto.Date.AddDays(dto.Nights - 1), allowFuture: true);
@@ -228,6 +233,15 @@ namespace PersonalFinance.Api.Features.Zeus
                 stay.Nights = dto.Nights;
                 stay.Amount = dto.Amount;
                 stay.Note = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim();
+                if (stay is { Provider: "daycare", Kind: "night" })
+                {
+                    foreach (var usage in state.Usages.ToList())
+                    {
+                        if (!TrimToNights(usage, [stay])) continue;
+                        state.Usages.Remove(usage);
+                        db.ZeusHourUsages.Remove(usage);
+                    }
+                }
             }, ct);
 
         public Task<ZeusSummaryDto> RemoveCareAsync(Guid userId, Guid id, CancellationToken ct) =>
@@ -359,9 +373,8 @@ namespace PersonalFinance.Api.Features.Zeus
                 DateTime? previousEnd = null;
                 foreach (var stay in group.OrderBy(stay => stay.Date).ThenBy(stay => stay.StartTime))
                 {
-                    var start = stay.Date.ToDateTime(stay.StartTime ?? TimeOnly.MinValue);
-                    var end = stay.Kind == "night" ? stay.Date.AddDays(stay.Nights).ToDateTime(TimeOnly.MinValue)
-                        : stay.Date.ToDateTime(stay.EndTime!.Value);
+                    var (start, end) = stay.Kind == "night" ? NightWindow(stay)
+                        : (stay.Date.ToDateTime(stay.StartTime!.Value), stay.Date.ToDateTime(stay.EndTime!.Value));
                     if (previousEnd.HasValue && start < previousEnd.Value)
                         throw new BusinessRuleException("Esta estancia se solapa con otra del mismo cuidador. Corrige el registro existente.");
                     previousEnd = end;
@@ -482,6 +495,51 @@ namespace PersonalFinance.Api.Features.Zeus
                     : "Elige un gasto pagado, sin traspasos ni importes compensados.");
             ValidateDate(expense.ValueDate ?? expense.DueDate, allowFuture: isForecast);
             return expense;
+        }
+
+        /// <summary>
+        /// Cada noche contratada cubre 24 h desde la hora de entrada. Sin hora de entrada se
+        /// cuenta de medianoche a medianoche.
+        /// </summary>
+        private static (DateTime Start, DateTime End) NightWindow(ZeusCareStay stay)
+        {
+            var start = stay.Date.ToDateTime(stay.StartTime ?? TimeOnly.MinValue);
+            return (start, start.AddDays(stay.Nights));
+        }
+
+        private static void ValidateNightTimes(TimeOnly? dropOff, TimeOnly? pickUp)
+        {
+            if (dropOff is { } start && start.Ticks % TimeSpan.TicksPerMinute != 0
+                || pickUp is { } end && end.Ticks % TimeSpan.TicksPerMinute != 0)
+                throw new BusinessRuleException("Indica el horario en horas y minutos, sin segundos.");
+            if (pickUp.HasValue && !dropOff.HasValue)
+                throw new BusinessRuleException("Indica también la hora de entrada.");
+            if (pickUp > dropOff)
+                throw new BusinessRuleException(
+                    $"Cada noche cubre 24 h: recógelo como tarde a las {dropOff:HH\\:mm}. Las horas de más apúntalas como horas de guardería.");
+        }
+
+        /// <summary>
+        /// Recorta las horas de guardería que caen dentro de una noche contratada.
+        /// Devuelve true si la noche las cubre por completo.
+        /// </summary>
+        private static bool TrimToNights(ZeusHourUsage usage, IEnumerable<ZeusCareStay> nights)
+        {
+            if (usage.StartTime is not { } startTime || usage.EndTime is not { } endTime) return false;
+            var start = usage.Date.ToDateTime(startTime);
+            var end = usage.Date.ToDateTime(endTime);
+            foreach (var (nightStart, nightEnd) in nights.Where(night => night.StartTime.HasValue)
+                         .Select(NightWindow).OrderBy(window => window.Start))
+            {
+                if (nightEnd <= start || nightStart >= end) continue;
+                if (nightStart <= start && nightEnd >= end) return true;
+                if (nightStart <= start) start = nightEnd;
+                else end = nightStart;
+            }
+            usage.StartTime = TimeOnly.FromDateTime(start);
+            usage.EndTime = TimeOnly.FromDateTime(end);
+            usage.Minutes = (int)(end - start).TotalMinutes;
+            return false;
         }
 
         private static int ResolveUsageMinutes(SaveZeusUsageDto dto)
