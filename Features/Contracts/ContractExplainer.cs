@@ -243,7 +243,7 @@ namespace PersonalFinance.Api.Features.Contracts
             var pending = await db.ContractVersions.Include(item => item.Contract)
                 .Where(item => item.Source == "email" && item.EmailedAt == null && item.ReadAt == null
                     && item.EmailAttempts < MaxEmailAttempts
-                    && (item.Status == ContractVersionStatus.Stored || item.Status == ContractVersionStatus.PendingMatch))
+                    && item.Status != ContractVersionStatus.PendingExplanation)
                 .OrderBy(item => item.ReceivedAt).Take(10).ToListAsync(ct);
             if (pending.Count == 0) return 0;
             var userIds = pending.Select(item => item.UserId).Distinct().ToList();
@@ -266,7 +266,10 @@ namespace PersonalFinance.Api.Features.Contracts
                     ? "Nuevo correo sin asignar en tus contratos"
                     : $"Nuevo documento en tu contrato de {company}";
                 var html = EmailTemplates.ContractDocumentTemplate(recipient.FullName, company, version.Subject,
-                    version.Contract is null, url);
+                    version.Contract is null,
+                    version.Status == ContractVersionStatus.Explained ? version.Summary : null,
+                    version.Status == ContractVersionStatus.Explained ? version.ActionDescription : null,
+                    version.ActionDeadline, url);
                 if (await email.TrySendEmailAsync(recipient.Email!, subject, html))
                 {
                     version.EmailedAt = clock.UtcNow;

@@ -163,7 +163,8 @@ namespace PersonalFinance.Api.Features.Contracts
                 ReceivedAt = clock.UtcNow,
                 ContentHash = hash,
                 Text = text,
-                Status = ContractVersionStatus.Stored
+                Status = ContractVersionStatus.PendingExplanation,
+                RetryAt = clock.UtcNow.Add(ExplanationLease)
             };
             version.Documents.Add(new ContractDocument
             {
@@ -283,7 +284,7 @@ namespace PersonalFinance.Api.Features.Contracts
             }
             version.ContractId = contract.Id;
             version.Contract = contract;
-            version.Status = ContractVersionStatus.Stored;
+            version.Status = ContractVersionStatus.PendingExplanation;
             version.Attempts = 0;
             version.RetryAt = null;
             version.LastError = null;
