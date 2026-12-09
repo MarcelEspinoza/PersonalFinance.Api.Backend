@@ -651,6 +651,7 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             }
 
             findings.AddRange(await FindPossibleDuplicatesAsync(db, account, rows, entries, concepts, ct));
+            findings.AddRange(await MissingOwnStatementFindingsAsync(db, userId, account, rows, concepts, ct));
             return findings;
         }
 
@@ -728,6 +729,59 @@ namespace PersonalFinance.Api.Features.Ledger.Common
             }
 
             return findings;
+        }
+
+        /// <summary>
+        /// Un traspaso a otra cuenta propia sólo cuadra si también está importado el extracto de esa
+        /// cuenta: si no, lo que se pagó desde allí sigue como previsto y el dinero se cuenta dos veces.
+        /// </summary>
+        private static async Task<List<ImportFindingDto>> MissingOwnStatementFindingsAsync(
+            IAppDbContext db,
+            Guid userId,
+            Account account,
+            IReadOnlyCollection<ImportRow> rows,
+            IReadOnlyDictionary<Guid, Concept> concepts,
+            CancellationToken ct)
+        {
+            var mirroredConcepts = await db.Accounts
+                .AsNoTracking()
+                .Where(item => item.UserId == userId && item.TransferConceptId != null)
+                .Select(item => item.TransferConceptId!.Value)
+                .ToListAsync(ct);
+            var transfers = rows
+                .Where(row => ConceptOf(row) is { } conceptId &&
+                              concepts.TryGetValue(conceptId, out var concept) &&
+                              concept.Kind == ConceptKind.Transfer &&
+                              !mirroredConcepts.Contains(conceptId))
+                .ToList();
+            if (transfers.Count == 0) return new List<ImportFindingDto>();
+
+            var lastImported = await db.LedgerEntries
+                .AsNoTracking()
+                .Where(entry => entry.UserId == userId &&
+                                entry.AccountId != account.Id &&
+                                entry.ImportRowId != null &&
+                                entry.ValueDate != null &&
+                                entry.Account!.IsActive)
+                .GroupBy(entry => new { entry.AccountId, entry.Account!.Name })
+                .Select(group => new { group.Key.Name, Last = group.Max(entry => entry.ValueDate!.Value) })
+                .ToListAsync(ct);
+            var lastTransfer = transfers.Max(row => row.ValueDate);
+            var behind = lastImported.Where(item => item.Last < lastTransfer).OrderBy(item => item.Name).ToList();
+            if (behind.Count == 0) return new List<ImportFindingDto>();
+
+            return new List<ImportFindingDto>
+            {
+                Finding(
+                    SeverityWarning,
+                    "Falta el extracto de otra cuenta tuya",
+                    $"{Plural(transfers.Count, "movimiento va", "movimientos van")} a otra cuenta tuya, pero no has importado " +
+                    "el extracto más reciente de " +
+                    string.Join(", ", behind.Select(item => $"«{item.Name}» (último movimiento el {Day(item.Last)})")) +
+                    ". Impórtalo también: si no, lo que pagaste desde esa cuenta sigue como previsto y el dinero libre " +
+                    "lo cuenta dos veces.",
+                    transfers)
+            };
         }
 
         private static Guid? ConceptOf(ImportRow row) => row.ConfirmedConceptId ?? row.SuggestedConceptId;
